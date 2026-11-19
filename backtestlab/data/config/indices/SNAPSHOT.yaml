@@ -1,0 +1,5 @@
+# Bundled NSE index constituent CSVs (Company Name, Industry, Symbol, Series, ISIN Code).
+# Loaded into the database on first use with this as_of date; refresh with
+# `backtestlab universe sync` (stamps today's date and keeps this snapshot as history).
+as_of: 2026-11-19
+source: niftyindices.com/IndexConstituent

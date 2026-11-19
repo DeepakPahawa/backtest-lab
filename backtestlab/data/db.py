@@ -1,5 +1,6 @@
-"""SQLite metadata database: instrument master, interval limits, fetch jobs, series
-metadata and data-quality reports. Candles themselves live in Parquet (see ``store.py``).
+"""SQLite metadata database: instrument master (with lot/tick size history), sector map and
+index membership snapshots, interval limits, fetch jobs, series metadata and data-quality
+reports. Candles themselves live in Parquet (see ``store.py``).
 
 Uses the standard-library ``sqlite3`` so the data layer needs no ORM. One connection per
 :class:`MetaDB`; every write runs in a transaction.
@@ -55,6 +56,47 @@ CREATE TABLE IF NOT EXISTS instrument_syncs (
     rows       INTEGER NOT NULL,
     synced_at  TEXT NOT NULL,
     PRIMARY KEY (exchange, as_of)
+);
+
+CREATE TABLE IF NOT EXISTS instrument_attr_history (
+    exchange          TEXT NOT NULL,
+    tradingsymbol     TEXT NOT NULL,
+    instrument_token  INTEGER NOT NULL,
+    valid_from        TEXT NOT NULL,
+    lot_size          INTEGER NOT NULL,
+    tick_size         REAL NOT NULL,
+    PRIMARY KEY (exchange, tradingsymbol, instrument_token, valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS sector_map (
+    symbol        TEXT NOT NULL,
+    isin          TEXT,
+    company       TEXT,
+    industry      TEXT,
+    sector        TEXT,
+    macro_sector  TEXT,
+    source        TEXT NOT NULL,
+    as_of         TEXT NOT NULL,
+    PRIMARY KEY (symbol, source, as_of)
+);
+CREATE INDEX IF NOT EXISTS ix_sector_map_industry ON sector_map (industry);
+
+CREATE TABLE IF NOT EXISTS index_snapshots (
+    index_key   TEXT NOT NULL,
+    index_name  TEXT NOT NULL,
+    as_of       TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    members     INTEGER NOT NULL,
+    loaded_at   TEXT NOT NULL,
+    PRIMARY KEY (index_key, as_of)
+);
+
+CREATE TABLE IF NOT EXISTS index_membership (
+    index_key  TEXT NOT NULL,
+    as_of      TEXT NOT NULL,
+    symbol     TEXT NOT NULL,
+    isin       TEXT,
+    PRIMARY KEY (index_key, as_of, symbol)
 );
 
 CREATE TABLE IF NOT EXISTS interval_limits (

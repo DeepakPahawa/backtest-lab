@@ -90,7 +90,56 @@ with code 2 and asks you to log in again. Interrupted fetch jobs resume with
   `files` data source.
 - **Holidays**: `backtestlab/data/config/nse_holidays.yaml` (override with
   `DATA_DIR/nse_holidays.yaml`); verify it against NSE's circular each year.
-- **Universes**: bundled NIFTY50 snapshot; refresh with `backtestlab data universe sync NIFTY50`.
+- **Symbol lists**: `--universe NIFTY50` above reads a plain symbol list
+  (`backtestlab data universe sync NIFTY50` refreshes it). For industries, sectors and
+  derivatives use `backtestlab universe` (below).
 - **Corporate actions**: `backtestlab data adjust actions.csv` back-adjusts stored series for
   splits/bonuses (`exchange,symbol,ex_date,action,ratio`), each action applied once.
 - Read data back through the `store` data source: `registry.data_sources.create("store")`.
+
+## Universes
+
+Kite's instrument dump has no industry or sector, so BacktestLab keeps its own sector map and
+index membership history, loaded from NSE index constituent CSVs (which carry an "Industry"
+column). A snapshot of 25 broad and sectoral indices (NIFTY 50/100/200/500, BANK, IT, PHARMA,
+AUTO, FMCG, METAL, REALTY, ENERGY, PSU BANK, FIN SERVICE, MEDIA, ...) is bundled and loaded on
+first use.
+
+```bash
+backtestlab universe show --industry "Automobile and Auto Components"
+backtestlab universe show --index "NIFTY 500" --industry "Information Technology"
+backtestlab universe show --index "NIFTY BANK" --segment FUTURES              # near month
+backtestlab universe show --symbol BANKNIFTY --segment OPTIONS --expiry weekly --type CE
+backtestlab universe show --symbol NIFTY --segment OPTIONS --strikes ATM-2,ATM,ATM+2 --type CE,PE
+backtestlab universe show --symbol BANKNIFTY --segment FUTURES --expiry continuous --roll-days 2
+backtestlab universe show --spec my_universe.yaml --date 2025-06-30 --json
+backtestlab universe sync                  # today's NSE constituents as a new dated snapshot
+backtestlab universe import old.csv --index "NIFTY IT" --as-of 2021-01-01
+backtestlab universe overrides sectors.yaml  # manual industry / sector fixes
+backtestlab universe indices | industries --index "NIFTY 500"
+```
+
+A universe spec is YAML (`--save-spec` writes one from flags):
+
+```yaml
+universe:
+  segment: EQUITY            # EQUITY | FUTURES | OPTIONS | INDEX
+  exchange: NSE
+  include: { indices: ["NIFTY 500"], industries: ["Information Technology"], symbols: [] }
+  exclude: { symbols: ["YESBANK"] }
+  filters: { min_avg_volume: 100000, min_price: 50 }   # from stored daily bars
+  futures: { expiry: near, roll_days_before_expiry: 2, roll_cost_bps: 2 }
+  options: { expiry: weekly, expiry_offset: 0, strikes: [ATM], option_types: [CE] }
+```
+
+- `indices` give the base set, `industries` / `sectors` / `macro_sectors` narrow it, `symbols`
+  add to it, `exclude` removes. For FUTURES / OPTIONS, `indices` mean the constituents'
+  contracts; name an index's own underlying in `symbols` (`BANKNIFTY` or `NIFTY BANK`).
+- **History**: membership and industry on a date come from the latest snapshot on or before it.
+  NSE only publishes current lists, so run `universe sync` regularly (or import dated CSVs);
+  dates before the first snapshot are flagged as survivorship-biased.
+- **Derivatives** come from the stored instrument history, so keep `data instruments sync`
+  running daily: lot and tick sizes are the ones valid on the resolve date, and expired
+  contracts stay resolvable. ATM uses the underlying's last stored close (`--spot` overrides;
+  today it falls back to Kite LTP when logged in). `weekly` on an underlying with only monthly
+  expiries (BANKNIFTY since Nov 2024) uses the nearest monthly and says so.

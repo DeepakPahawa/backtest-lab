@@ -159,7 +159,131 @@ class InstrumentMaster:
                 "as_of = MAX(instruments.as_of, excluded.as_of)",
                 records,
             )
+        self._record_attrs(records, as_of)
         return len(records)
+
+    def _record_attrs(self, records: Sequence[tuple[Any, ...]], as_of: str) -> None:
+        """Append to ``instrument_attr_history`` every contract whose lot or tick size differs
+        from its last recorded value (or that has none yet), valid from ``as_of``."""
+        exchanges = sorted({r[2] for r in records})
+        if not exchanges:
+            return
+        latest: dict[tuple[str, str, int], tuple[int, float]] = {}
+        rows = self.db.conn.execute(
+            "SELECT exchange, tradingsymbol, instrument_token, lot_size, tick_size "
+            f"FROM instrument_attr_history WHERE exchange IN ({','.join('?' * len(exchanges))}) "
+            "AND valid_from <= ? ORDER BY valid_from",
+            [*exchanges, as_of],
+        ).fetchall()
+        for r in rows:
+            latest[(r[0], r[1], int(r[2]))] = (int(r[3]), float(r[4]))
+        changes = []
+        for r in records:
+            key = (r[2], r[3], int(r[0]))
+            lot, tick = int(r[11]), float(r[12])
+            if latest.get(key) != (lot, tick):
+                changes.append((*key, as_of, lot, tick))
+        with self.db.tx() as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO instrument_attr_history "
+                "(exchange, tradingsymbol, instrument_token, valid_from, lot_size, tick_size) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                changes,
+            )
+
+    # ---------------------------------------------------------------- point-in-time lookup
+
+    def history_start(self, exchange: Exchange) -> date | None:
+        """First sync date for ``exchange``: instrument history is unknown before it."""
+        row = self.db.conn.execute(
+            "SELECT MIN(as_of) AS d FROM instrument_syncs WHERE exchange = ?", (exchange.value,)
+        ).fetchone()
+        return date.fromisoformat(row["d"]) if row and row["d"] else None
+
+    def attrs_on(self, inst: Instrument, on: date) -> Instrument:
+        """``inst`` with the lot and tick size recorded as valid on ``on`` (the earliest record
+        when ``on`` predates the history; unchanged when there is none)."""
+        rows = self.db.conn.execute(
+            "SELECT valid_from, lot_size, tick_size FROM instrument_attr_history "
+            "WHERE exchange = ? AND tradingsymbol = ? AND instrument_token = ? "
+            "ORDER BY valid_from",
+            (inst.exchange.value, inst.tradingsymbol, inst.instrument_token),
+        ).fetchall()
+        if not rows:
+            return inst
+        day = on.isoformat()
+        before = [r for r in rows if r["valid_from"] <= day]
+        r = before[-1] if before else rows[0]
+        return inst.model_copy(
+            update={"lot_size": max(1, int(r["lot_size"])), "tick_size": float(r["tick_size"])}
+        )
+
+    def listed_on(self, exchange: Exchange, tradingsymbol: str, on: date) -> Instrument | None:
+        """The ``exchange:tradingsymbol`` record listed on ``on``, with its lot/tick size then.
+
+        A record is listed from ``first_seen`` to ``as_of`` (its last sync). Dates before the
+        first sync accept any record (history unknown); dates after the latest sync accept
+        records still in the latest master. ``None`` when not listed then (e.g. delisted)."""
+        rows = self.db.conn.execute(
+            "SELECT * FROM instruments WHERE exchange = ? AND tradingsymbol = ? "
+            "ORDER BY as_of DESC",
+            (exchange.value, tradingsymbol),
+        ).fetchall()
+        if not rows:
+            return None
+        start, latest = self.history_start(exchange), self.latest_as_of(exchange)
+        day = on.isoformat()
+        for r in rows:
+            if (
+                (start is None or on < start)
+                or (r["first_seen"] <= day <= r["as_of"])
+                or (latest is not None and day > latest and r["as_of"] == latest)
+            ):
+                return self.attrs_on(row_to_instrument(r), on)
+        return None
+
+    def contracts_on(
+        self,
+        underlying: str,
+        segment: Segment,
+        on: date,
+        exchange: Exchange = Exchange.NFO,
+    ) -> list[Instrument]:
+        """Derivative contracts on ``underlying`` tradable on ``on``: listed by then (when the
+        history covers ``on``) and not yet expired. Sorted by expiry, strike, type; lot and
+        tick sizes are the ones valid on ``on``."""
+        day = on.isoformat()
+        sql = (
+            "SELECT * FROM instruments WHERE exchange = ? AND segment = ? AND underlying = ? "
+            "AND expiry >= ?"
+        )
+        args: list[Any] = [exchange.value, segment.value, underlying.upper(), day]
+        start = self.history_start(exchange)
+        if start is not None and on >= start:
+            sql += " AND first_seen <= ?"
+            args.append(day)
+        sql += " ORDER BY expiry, strike, option_type"
+        rows = self.db.conn.execute(sql, args).fetchall()
+        return [self.attrs_on(row_to_instrument(r), on) for r in rows]
+
+    def all_contracts(
+        self, underlying: str, segment: Segment, exchange: Exchange = Exchange.NFO
+    ) -> list[Instrument]:
+        """Every stored contract on ``underlying`` (expired ones too), sorted by expiry."""
+        rows = self.db.conn.execute(
+            "SELECT * FROM instruments WHERE exchange = ? AND segment = ? AND underlying = ? "
+            "ORDER BY expiry, strike, option_type",
+            (exchange.value, segment.value, underlying.upper()),
+        ).fetchall()
+        return [row_to_instrument(r) for r in rows]
+
+    def underlyings(self, segment: Segment, exchange: Exchange = Exchange.NFO) -> set[str]:
+        rows = self.db.conn.execute(
+            "SELECT DISTINCT underlying FROM instruments WHERE exchange = ? AND segment = ? "
+            "AND underlying IS NOT NULL",
+            (exchange.value, segment.value),
+        ).fetchall()
+        return {r[0] for r in rows}
 
     # ---------------------------------------------------------------- lookup
 

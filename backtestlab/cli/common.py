@@ -22,6 +22,7 @@ def handle_errors[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        from backtestlab.data.derivatives import DerivativesError
         from backtestlab.data.instruments import UnknownInstrumentError
         from backtestlab.data.kite_auth import KiteAuthError, TokenExpiredError
         from backtestlab.data.kite_fetcher import FetchError
@@ -37,6 +38,7 @@ def handle_errors[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
             FetchError,
             UnknownInstrumentError,
             UnknownUniverseError,
+            DerivativesError,
             FileNotFoundError,
             ValueError,
         ) as exc:

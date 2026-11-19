@@ -10,6 +10,7 @@ import typer
 
 from backtestlab.cli.data_cmds import data_app
 from backtestlab.cli.kite_cmds import kite_app
+from backtestlab.cli.universe_cmds import universe_app
 from backtestlab.core import registry
 from backtestlab.log import configure_logging
 from backtestlab.settings import get_settings
@@ -19,6 +20,7 @@ plugins_app = typer.Typer(help="Inspect registered plugins.", no_args_is_help=Tr
 app.add_typer(plugins_app, name="plugins")
 app.add_typer(kite_app, name="kite")
 app.add_typer(data_app, name="data")
+app.add_typer(universe_app, name="universe")
 
 
 @app.callback()

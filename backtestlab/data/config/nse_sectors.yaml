@@ -1,0 +1,40 @@
+# NSE industry classification -> macro-economic sector.
+#
+# The "Industry" column in NSE index constituent CSVs holds NSE's sector-level class (22 values
+# such as "Information Technology" or "Capital Goods"). Each is filed under one of NSE's
+# macro-economic sectors here. Refine individual stocks (e.g. industry "Private Sector Bank")
+# with an override file: `backtestlab universe overrides FILE`.
+macro_sectors:
+  Commodities:
+    - Chemicals
+    - Construction Materials
+    - Metals & Mining
+    - Forest Materials
+  Consumer Discretionary:
+    - Automobile and Auto Components
+    - Consumer Durables
+    - Consumer Services
+    - Media Entertainment & Publication
+    - Realty
+    - Textiles
+  Energy:
+    - Oil Gas & Consumable Fuels
+  Fast Moving Consumer Goods:
+    - Fast Moving Consumer Goods
+  Financial Services:
+    - Financial Services
+  Healthcare:
+    - Healthcare
+  Industrials:
+    - Capital Goods
+    - Construction
+  Information Technology:
+    - Information Technology
+  Services:
+    - Services
+  Telecommunication:
+    - Telecommunication
+  Utilities:
+    - Power
+  Diversified:
+    - Diversified
