@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from backtestlab.core.bars import (
+    BarSeries,
     BarValidationError,
     BarView,
     LookaheadError,
@@ -11,6 +12,7 @@ from backtestlab.core.bars import (
 )
 from backtestlab.core.enums import PriceSource
 from backtestlab.core.market import IST
+from backtestlab.core.timeframe import Timeframe
 from backtestlab.tests.conftest import make_bars
 
 
@@ -110,3 +112,35 @@ def test_bar_row_oi_optional(bars: pd.DataFrame) -> None:
     assert bar_row(bars, 0).oi is None
     bars["oi"] = 5.0
     assert bar_row(bars, 0).oi == 5.0
+
+
+class TestBarSeries:
+    def test_wraps_and_validates(self) -> None:
+
+        bars = make_bars(5)
+        s = BarSeries("NSE:TCS", Timeframe.M15, bars)
+        assert len(s) == 5
+        assert not s.has_oi
+        assert s.view(2)["close"] == 102.0
+        f = s.frame
+        f.iloc[0, 0] = -1.0  # a copy: source unaffected
+        assert s.frame["open"].iloc[0] > 0
+        assert "5 bars" in repr(s)
+        with pytest.raises(BarValidationError):
+            BarSeries("NSE:TCS", Timeframe.M15, bars.tz_localize(None))
+
+    def test_candle_round_trip(self) -> None:
+
+        bars = make_bars(4)
+        bars["oi"] = [10.0, 20.0, 30.0, 40.0]
+        s = BarSeries("NFO:NIFTYFUT", Timeframe.M15, bars)
+        candles = list(s.candles())
+        assert candles[1].oi == 20.0
+        again = BarSeries.from_candles("NFO:NIFTYFUT", Timeframe.M15, candles)
+        pd.testing.assert_frame_equal(again.frame, s.frame, check_freq=False)
+
+    def test_from_no_candles(self) -> None:
+
+        s = BarSeries.from_candles("NSE:TCS", Timeframe.D1, [])
+        assert len(s) == 0
+        assert "empty" in repr(s)

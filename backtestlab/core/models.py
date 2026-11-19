@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, computed_field, model_validator
 
 from backtestlab.core.enums import (
     Exchange,
     ExitReason,
     OptionType,
+    OrderSide,
     OrderType,
+    RunStatus,
     Segment,
     Side,
+    SignalAction,
     SignalIntent,
     TradeOutcome,
 )
@@ -48,6 +51,14 @@ class Instrument(DomainModel):
     def key(self) -> str:
         return f"{self.exchange.value}:{self.tradingsymbol}"
 
+    @property
+    def is_derivative(self) -> bool:
+        return self.segment in (Segment.FUTURES, Segment.OPTIONS)
+
+    @property
+    def is_tradable(self) -> bool:
+        return self.segment is not Segment.INDEX
+
     @model_validator(mode="after")
     def _check_derivative_fields(self) -> Self:
         if self.segment is Segment.OPTIONS:
@@ -60,39 +71,71 @@ class Instrument(DomainModel):
             if self.strike is not None or self.option_type is not None:
                 raise ValueError(f"Future {self.tradingsymbol} cannot have strike/option_type")
         elif any(v is not None for v in (self.expiry, self.strike, self.option_type)):
-            raise ValueError(f"Equity {self.tradingsymbol} cannot have expiry/strike/option_type")
+            kind = self.segment.value.capitalize()
+            raise ValueError(f"{kind} {self.tradingsymbol} cannot have expiry/strike/option_type")
+        return self
+
+
+class Candle(DomainModel):
+    """One OHLCV bar. ``timestamp`` is the bar's open time in IST.
+
+    Bulk data lives in bar frames (see :mod:`backtestlab.core.bars`); this model is for single
+    bars crossing an API boundary.
+    """
+
+    timestamp: ISTDatetime
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(default=0.0, ge=0)
+    oi: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        if self.high < max(self.open, self.close) or self.low > min(self.open, self.close):
+            raise ValueError("Candle needs low <= open, close <= high")
         return self
 
 
 class Signal(DomainModel):
-    """A strategy's intent at the close of bar ``timestamp``. Fill happens on a later bar."""
+    """A strategy's decision at the close of bar ``timestamp``. It fills on a later bar.
+
+    ``instrument`` is the instrument key (``EXCHANGE:SYMBOL``). ``stop_loss`` and ``target``
+    are absolute prices and only meaningful on entries.
+    """
 
     timestamp: ISTDatetime
-    symbol: str
-    side: Side
-    intent: SignalIntent = SignalIntent.ENTRY
-    strength: float = Field(default=1.0, ge=0.0, le=1.0)
+    instrument: str = Field(min_length=1)
+    action: SignalAction
+    reason: str = ""
     stop_loss: float | None = Field(default=None, gt=0)
-    take_profit: float | None = Field(default=None, gt=0)
-    tag: str = ""
+    target: float | None = Field(default=None, gt=0)
+    strength: float = Field(default=1.0, ge=0.0, le=1.0)
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+    @property
+    def side(self) -> Side | None:
+        return self.action.side
 
     @model_validator(mode="after")
     def _check_brackets(self) -> Self:
-        if self.intent is SignalIntent.ENTRY and self.stop_loss and self.take_profit:
-            long = self.side is Side.BUY
-            if long and not self.stop_loss < self.take_profit:
-                raise ValueError("Long signal needs stop_loss < take_profit")
-            if not long and not self.stop_loss > self.take_profit:
-                raise ValueError("Short signal needs stop_loss > take_profit")
+        if self.action is SignalAction.EXIT:
+            if self.stop_loss is not None or self.target is not None:
+                raise ValueError("EXIT signals cannot carry stop_loss/target")
+        elif self.stop_loss is not None and self.target is not None:
+            if self.action is SignalAction.ENTER_LONG and not self.stop_loss < self.target:
+                raise ValueError("Long signal needs stop_loss < target")
+            if self.action is SignalAction.ENTER_SHORT and not self.stop_loss > self.target:
+                raise ValueError("Short signal needs stop_loss > target")
         return self
 
 
 class Order(DomainModel):
     order_id: str
     created_at: ISTDatetime
-    symbol: str
-    side: Side
+    instrument: str
+    side: OrderSide
     quantity: int = Field(gt=0)
     order_type: OrderType = OrderType.MARKET
     limit_price: float | None = Field(default=None, gt=0)
@@ -112,8 +155,8 @@ class Order(DomainModel):
 class Fill(DomainModel):
     order_id: str
     timestamp: ISTDatetime
-    symbol: str
-    side: Side
+    instrument: str
+    side: OrderSide
     quantity: int = Field(gt=0)
     price: float = Field(gt=0)
 
@@ -150,11 +193,51 @@ class CostBreakdown(DomainModel):
         return CostBreakdown(**{f: getattr(self, f) + getattr(other, f) for f in fields})
 
 
+class Position(DomainModel):
+    """An open position. The engine replaces it with an updated copy as bars arrive."""
+
+    instrument: str
+    side: Side
+    quantity: int = Field(gt=0)
+    entry_time: ISTDatetime
+    entry_price: float = Field(gt=0)
+    stop_loss: float | None = Field(default=None, gt=0)
+    target: float | None = Field(default=None, gt=0)
+    entry_costs: CostBreakdown = Field(default_factory=CostBreakdown)
+    bars_held: int = Field(default=0, ge=0)
+    max_favorable_price: float | None = None
+    """Best price seen since entry (highest high for longs, lowest low for shorts)."""
+    max_adverse_price: float | None = None
+    """Worst price seen since entry (lowest low for longs, highest high for shorts)."""
+    tag: str = ""
+
+    def unrealized_pnl(self, price: float) -> float:
+        """Gross mark-to-market P&L at ``price`` (excludes costs)."""
+        return self.side.sign * (price - self.entry_price) * self.quantity
+
+    def on_bar(self, high: float, low: float) -> Position:
+        """Copy with ``bars_held`` incremented and excursions updated for one more bar."""
+        fav, adv = (high, low) if self.side is Side.LONG else (low, high)
+        better, worse = (max, min) if self.side is Side.LONG else (min, max)
+        return self.model_copy(
+            update={
+                "bars_held": self.bars_held + 1,
+                "max_favorable_price": better(self.max_favorable_price or fav, fav),
+                "max_adverse_price": worse(self.max_adverse_price or adv, adv),
+            }
+        )
+
+
 class Trade(DomainModel):
-    """A closed round trip. ``side`` is the entry side (BUY = long, SELL = short)."""
+    """A closed round trip.
+
+    ``mae`` / ``mfe`` are the maximum adverse / favourable excursions in rupees for the whole
+    quantity, both reported as non-negative magnitudes. ``outcome`` is set by an
+    :class:`~backtestlab.core.interfaces.OutcomeClassifier` (``None`` until classified).
+    """
 
     trade_id: str
-    symbol: str
+    instrument: str
     segment: Segment
     timeframe: Timeframe
     strategy: str
@@ -165,29 +248,48 @@ class Trade(DomainModel):
     exit_time: ISTDatetime
     exit_price: float = Field(gt=0)
     costs: CostBreakdown = Field(default_factory=CostBreakdown)
-    exit_reason: ExitReason
-    outcome: TradeOutcome
+    mae: float = Field(default=0.0, ge=0)
+    mfe: float = Field(default=0.0, ge=0)
     bars_held: int = Field(ge=0)
+    exit_reason: ExitReason
+    outcome: TradeOutcome | None = None
     tag: str = ""
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def gross_pnl(self) -> float:
         return self.side.sign * (self.exit_price - self.entry_price) * self.quantity
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def net_pnl(self) -> float:
         return self.gross_pnl - self.costs.total
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def return_pct(self) -> float:
         """Net P&L as a percentage of entry notional."""
         return 100.0 * self.net_pnl / (self.entry_price * self.quantity)
+
+    def with_outcome(self, outcome: TradeOutcome) -> Trade:
+        return self.model_copy(update={"outcome": outcome})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_computed(cls, data: Any) -> Any:
+        # Round-trip support: model_dump() includes computed fields; ignore them on input.
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in _TRADE_COMPUTED}
+        return data
 
     @model_validator(mode="after")
     def _check_times(self) -> Self:
         if self.exit_time < self.entry_time:
             raise ValueError("exit_time is before entry_time")
         return self
+
+
+_TRADE_COMPUTED = frozenset({"gross_pnl", "net_pnl", "return_pct"})
 
 
 class BacktestConfig(DomainModel):
@@ -202,11 +304,14 @@ class BacktestConfig(DomainModel):
     initial_capital: float = Field(default=1_000_000.0, gt=0)
     cost_model: str = "zerodha"
     cost_params: dict[str, JsonValue] = Field(default_factory=dict)
+    slippage_model: str = "none"
+    slippage_params: dict[str, JsonValue] = Field(default_factory=dict)
     fill_model: str = "next_open"
     fill_params: dict[str, JsonValue] = Field(default_factory=dict)
     sizer: str = "fixed_fraction"
     sizer_params: dict[str, JsonValue] = Field(default_factory=dict)
-    breakeven_band: float = Field(default=0.0, ge=0)
+    outcome_classifier: str = "net_pnl"
+    outcome_params: dict[str, JsonValue] = Field(default_factory=dict)
     seed: int = 0
 
     @model_validator(mode="after")
@@ -223,3 +328,57 @@ class BacktestConfig(DomainModel):
 
     def config_hash(self) -> str:
         return hashlib.sha256(self.canonical_json().encode()).hexdigest()
+
+
+class BacktestRun(DomainModel):
+    """One execution of a :class:`BacktestConfig`. Trades are stored separately, by ``run_id``."""
+
+    run_id: str
+    config: BacktestConfig
+    status: RunStatus = RunStatus.PENDING
+    created_at: ISTDatetime
+    started_at: ISTDatetime | None = None
+    finished_at: ISTDatetime | None = None
+    strategy_version: str = ""
+    code_version: str = ""
+    """Git commit or package version that produced the run."""
+    trade_count: int = Field(default=0, ge=0)
+    metrics: dict[str, JsonValue] = Field(default_factory=dict)
+    error: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def config_hash(self) -> str:
+        return self.config.config_hash()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_computed(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k != "config_hash"}
+        return data
+
+    @model_validator(mode="after")
+    def _check_lifecycle(self) -> Self:
+        if self.status is RunStatus.FAILED and not self.error:
+            raise ValueError("FAILED run needs an error message")
+        if self.status is RunStatus.COMPLETED and self.finished_at is None:
+            raise ValueError("COMPLETED run needs finished_at")
+        if self.started_at and self.finished_at and self.finished_at < self.started_at:
+            raise ValueError("finished_at is before started_at")
+        return self
+
+    @property
+    def duration_seconds(self) -> float | None:
+        if self.started_at is None or self.finished_at is None:
+            return None
+        return (self.finished_at - self.started_at).total_seconds()
+
+    def transition(self, status: RunStatus, at: datetime, **changes: Any) -> BacktestRun:
+        """Copy in a new lifecycle state, stamping ``started_at`` / ``finished_at``."""
+        update: dict[str, Any] = {"status": status, **changes}
+        if status is RunStatus.RUNNING:
+            update["started_at"] = at
+        elif status in (RunStatus.COMPLETED, RunStatus.FAILED):
+            update["finished_at"] = at
+        return BacktestRun.model_validate(self.model_dump() | update)

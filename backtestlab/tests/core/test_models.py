@@ -7,18 +7,23 @@ from backtestlab.core.enums import (
     Exchange,
     ExitReason,
     OptionType,
+    OrderSide,
     OrderType,
+    RunStatus,
     Segment,
     Side,
-    SignalIntent,
+    SignalAction,
     TradeOutcome,
 )
 from backtestlab.core.market import IST
 from backtestlab.core.models import (
     BacktestConfig,
+    BacktestRun,
+    Candle,
     CostBreakdown,
     Instrument,
     Order,
+    Position,
     Signal,
     Trade,
 )
@@ -100,37 +105,45 @@ class TestInstrument:
             )
 
 
+LONG = SignalAction.ENTER_LONG
+SHORT = SignalAction.ENTER_SHORT
+
+
 class TestSignal:
     def test_naive_timestamp_rejected(self) -> None:
         with pytest.raises(ValidationError, match="no timezone"):
-            Signal(timestamp=datetime(2024, 1, 1, 9, 15), symbol="NSE:TCS", side=Side.BUY)  # noqa: DTZ001
+            Signal(timestamp=datetime(2024, 1, 1, 9, 15), instrument="NSE:TCS", action=LONG)  # noqa: DTZ001
 
     def test_timestamp_converted_to_ist(self) -> None:
-        s = Signal(timestamp=datetime(2024, 1, 1, 3, 45, tzinfo=UTC), symbol="x", side=Side.BUY)
+        s = Signal(timestamp=datetime(2024, 1, 1, 3, 45, tzinfo=UTC), instrument="x", action=LONG)
         assert s.timestamp == T0
         assert s.timestamp.tzinfo is IST
 
-    def test_bracket_sanity(self) -> None:
-        Signal(timestamp=T0, symbol="x", side=Side.BUY, stop_loss=95, take_profit=110)
-        Signal(timestamp=T0, symbol="x", side=Side.SELL, stop_loss=110, take_profit=95)
-        with pytest.raises(ValidationError, match="Long signal"):
-            Signal(timestamp=T0, symbol="x", side=Side.BUY, stop_loss=110, take_profit=95)
-        with pytest.raises(ValidationError, match="Short signal"):
-            Signal(timestamp=T0, symbol="x", side=Side.SELL, stop_loss=95, take_profit=110)
+    def test_action_side(self) -> None:
+        assert Signal(timestamp=T0, instrument="x", action=LONG).side is Side.LONG
+        assert Signal(timestamp=T0, instrument="x", action=SHORT).side is Side.SHORT
+        assert Signal(timestamp=T0, instrument="x", action=SignalAction.EXIT).side is None
 
-    def test_exit_signal_skips_bracket_check(self) -> None:
-        Signal(
-            timestamp=T0,
-            symbol="x",
-            side=Side.SELL,
-            intent=SignalIntent.EXIT,
-            stop_loss=95,
-            take_profit=110,
-        )
+    def test_bracket_sanity(self) -> None:
+        Signal(timestamp=T0, instrument="x", action=LONG, stop_loss=95, target=110)
+        Signal(timestamp=T0, instrument="x", action=SHORT, stop_loss=110, target=95)
+        with pytest.raises(ValidationError, match="Long signal"):
+            Signal(timestamp=T0, instrument="x", action=LONG, stop_loss=110, target=95)
+        with pytest.raises(ValidationError, match="Short signal"):
+            Signal(timestamp=T0, instrument="x", action=SHORT, stop_loss=95, target=110)
+
+    def test_exit_signal_has_no_brackets(self) -> None:
+        Signal(timestamp=T0, instrument="x", action=SignalAction.EXIT, reason="rsi > 70")
+        with pytest.raises(ValidationError, match="EXIT signals"):
+            Signal(timestamp=T0, instrument="x", action=SignalAction.EXIT, stop_loss=95)
 
     def test_strength_bounds(self) -> None:
         with pytest.raises(ValidationError):
-            Signal(timestamp=T0, symbol="x", side=Side.BUY, strength=1.5)
+            Signal(timestamp=T0, instrument="x", action=LONG, strength=1.5)
+
+    def test_unknown_field_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            Signal(timestamp=T0, instrument="x", action=LONG, side="BUY")  # type: ignore[call-arg]
 
 
 def test_limit_order_needs_price() -> None:
@@ -138,11 +151,62 @@ def test_limit_order_needs_price() -> None:
         Order(
             order_id="o1",
             created_at=T0,
-            symbol="x",
-            side=Side.BUY,
+            instrument="x",
+            side=OrderSide.BUY,
             quantity=1,
             order_type=OrderType.LIMIT,
         )
+
+
+def test_side_maps_to_order_sides() -> None:
+    assert Side.LONG.entry_order_side is OrderSide.BUY
+    assert Side.LONG.exit_order_side is OrderSide.SELL
+    assert Side.SHORT.entry_order_side is OrderSide.SELL
+    assert Side.SHORT.opposite is Side.LONG
+    assert (Side.LONG.sign, Side.SHORT.sign) == (1, -1)
+
+
+class TestCandle:
+    def test_valid(self) -> None:
+        c = Candle(timestamp=T0, open=100, high=102, low=99, close=101, volume=10, oi=5)
+        assert c.timestamp.tzinfo is IST
+
+    def test_high_low_checked(self) -> None:
+        with pytest.raises(ValidationError, match="low <= open"):
+            Candle(timestamp=T0, open=100, high=99, low=98, close=101)
+
+
+def test_index_instrument_is_not_tradable() -> None:
+    nifty = Instrument(
+        instrument_token=256265,
+        tradingsymbol="NIFTY 50",
+        exchange=Exchange.NSE,
+        segment=Segment.INDEX,
+    )
+    assert not nifty.is_tradable
+    assert not nifty.is_derivative
+    with pytest.raises(ValidationError, match="Index NIFTY 50 cannot have expiry"):
+        Instrument.model_validate(nifty.model_dump() | {"expiry": date(2024, 1, 25)})
+
+
+class TestPosition:
+    def pos(self, side: Side) -> Position:
+        return Position(
+            instrument="NSE:TCS", side=side, quantity=10, entry_time=T0, entry_price=100
+        )
+
+    def test_unrealized(self) -> None:
+        assert self.pos(Side.LONG).unrealized_pnl(105) == 50
+        assert self.pos(Side.SHORT).unrealized_pnl(105) == -50
+
+    def test_excursions_long(self) -> None:
+        p = self.pos(Side.LONG).on_bar(high=104, low=98).on_bar(high=103, low=97)
+        assert p.bars_held == 2
+        assert (p.max_favorable_price, p.max_adverse_price) == (104, 97)
+
+    def test_excursions_short(self) -> None:
+        p = self.pos(Side.SHORT).on_bar(high=104, low=98).on_bar(high=103, low=97)
+        assert (p.max_favorable_price, p.max_adverse_price) == (97, 104)
 
 
 def test_cost_breakdown_total_and_add() -> None:
@@ -156,7 +220,7 @@ def test_cost_breakdown_total_and_add() -> None:
 def _trade(side: Side, entry: float, exit_: float, costs: float = 0.0) -> Trade:
     return Trade(
         trade_id="t1",
-        symbol="NSE:TCS",
+        instrument="NSE:TCS",
         segment=Segment.EQUITY,
         timeframe=Timeframe.H1,
         strategy="demo",
@@ -175,19 +239,34 @@ def _trade(side: Side, entry: float, exit_: float, costs: float = 0.0) -> Trade:
 
 class TestTrade:
     def test_long_pnl(self) -> None:
-        t = _trade(Side.BUY, 100, 110, costs=20)
+        t = _trade(Side.LONG, 100, 110, costs=20)
         assert t.gross_pnl == 100
         assert t.net_pnl == 80
         assert t.return_pct == pytest.approx(8.0)
 
     def test_short_pnl(self) -> None:
-        t = _trade(Side.SELL, 100, 90)
+        t = _trade(Side.SHORT, 100, 90)
         assert t.gross_pnl == 100
+
+    def test_dump_includes_pnl_and_round_trips(self) -> None:
+        t = _trade(Side.LONG, 100, 110, costs=20)
+        data = t.model_dump(mode="json")
+        assert (data["gross_pnl"], data["net_pnl"]) == (100, 80)
+        assert Trade.model_validate(data) == t
+        assert Trade.model_validate_json(t.model_dump_json()) == t
+
+    def test_with_outcome(self) -> None:
+        t = _trade(Side.LONG, 100, 90).with_outcome(TradeOutcome.FAILURE)
+        assert t.outcome is TradeOutcome.FAILURE
+
+    def test_mae_mfe_non_negative(self) -> None:
+        with pytest.raises(ValidationError):
+            Trade.model_validate(_trade(Side.LONG, 100, 110).model_dump() | {"mae": -1})
 
     def test_exit_before_entry(self) -> None:
         with pytest.raises(ValidationError, match="exit_time"):
             Trade.model_validate(
-                _trade(Side.BUY, 100, 110).model_dump() | {"exit_time": T0, "entry_time": T1}
+                _trade(Side.LONG, 100, 110).model_dump() | {"exit_time": T0, "entry_time": T1}
             )
 
 
@@ -236,3 +315,30 @@ class TestBacktestConfig:
     def test_needs_instruments(self) -> None:
         with pytest.raises(ValidationError):
             self.base(instruments=())
+
+
+class TestBacktestRun:
+    def cfg(self) -> BacktestConfig:
+        return BacktestConfig(
+            strategy="buy_and_hold",
+            instruments=("NSE:TCS",),
+            timeframe=Timeframe.D1,
+            start=date(2023, 1, 1),
+            end=date(2024, 1, 1),
+        )
+
+    def test_lifecycle(self) -> None:
+        run = BacktestRun(run_id="r1", config=self.cfg(), created_at=T0)
+        assert run.status is RunStatus.PENDING
+        assert run.config_hash == self.cfg().config_hash()
+        running = run.transition(RunStatus.RUNNING, T0)
+        done = running.transition(RunStatus.COMPLETED, T1, trade_count=3)
+        assert done.duration_seconds == 3600
+        assert done.trade_count == 3
+        assert BacktestRun.model_validate_json(done.model_dump_json()) == done
+
+    def test_failed_needs_error(self) -> None:
+        run = BacktestRun(run_id="r1", config=self.cfg(), created_at=T0)
+        with pytest.raises(ValidationError, match="error message"):
+            run.transition(RunStatus.FAILED, T1)
+        assert run.transition(RunStatus.FAILED, T1, error="boom").error == "boom"

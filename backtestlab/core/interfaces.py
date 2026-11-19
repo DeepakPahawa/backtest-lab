@@ -7,7 +7,7 @@ Configurable plugins subclass :class:`Plugin` with a pydantic params model::
         fast: int = 10
         slow: int = 30
 
-    @strategies.register("sma_cross")
+    @register_strategy("sma_cross")
     class SmaCross(Strategy[SmaCrossParams]):
         params_model = SmaCrossParams
         ...
@@ -17,18 +17,21 @@ Configurable plugins subclass :class:`Plugin` with a pydantic params model::
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar, Literal, Protocol, Self, cast, runtime_checkable
 
+import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from backtestlab.core.bars import BarRow, BarView
-from backtestlab.core.enums import PriceSource
-from backtestlab.core.models import CostBreakdown, Fill, Instrument, Order, Signal
+from backtestlab.core.enums import Exchange, OrderSide, PriceSource, Side, TradeOutcome
+from backtestlab.core.market import ISTDatetime
+from backtestlab.core.models import CostBreakdown, Fill, Instrument, Order, Signal, Trade
 from backtestlab.core.timeframe import Timeframe
 
 
@@ -52,6 +55,7 @@ class Plugin[P: Params](ABC):  # noqa: B024 - abstract via subclasses
     """Base for configurable plugins. ``name`` is set by the registry decorator."""
 
     name: ClassVar[str] = ""
+    version: ClassVar[str] = "1.0.0"
     params_model: ClassVar[type[Params]] = NoParams
 
     def __init__(self, params: P | None = None) -> None:
@@ -61,6 +65,19 @@ class Plugin[P: Params](ABC):  # noqa: B024 - abstract via subclasses
     def from_config(cls, raw: Mapping[str, Any] | None = None) -> Self:
         """Build from untrusted config (YAML/JSON/API), validating params."""
         return cls(cast(P, cls.params_model.model_validate(dict(raw or {}))))
+
+    @classmethod
+    def params_schema(cls) -> dict[str, Any]:
+        """JSON Schema of the params, for rendering config forms in the API/UI."""
+        return cls.params_model.model_json_schema()
+
+    @classmethod
+    def summary(cls) -> str:
+        """First line of the class docstring (empty if undocumented)."""
+        doc = cls.__dict__.get("__doc__")
+        if not doc:
+            return ""
+        return inspect.cleandoc(doc).splitlines()[0]
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.params!r})"
@@ -86,48 +103,121 @@ class Indicator[P: Params](Plugin[P]):
 PatternKind = Literal["candlestick", "chart"]
 
 
-class PatternDetector[P: Params](Plugin[P]):
-    """Causal pattern detector.
+class PatternEvent(BaseModel):
+    """A detected pattern, reported on the bar where it is *confirmed* (never earlier).
 
-    ``detect`` returns an int8 series aligned to ``bars.index``: +1 bullish, -1 bearish, 0 none.
-    A pattern is reported on the bar where it is *confirmed*, never on an earlier bar.
+    ``start`` is where the pattern's formation began (equal to ``timestamp`` for one-bar
+    candlestick patterns). ``direction`` is ``None`` for neutral patterns (e.g. doji).
     """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    pattern: str
+    timestamp: ISTDatetime
+    start: ISTDatetime | None = None
+    direction: Side | None = None
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class PatternDetector[P: Params](Plugin[P]):
+    """Causal pattern detector. Must not use bars after an event's ``timestamp`` to emit it."""
 
     kind: ClassVar[PatternKind] = "candlestick"
 
     @abstractmethod
-    def detect(self, bars: pd.DataFrame) -> pd.Series: ...
+    def detect(self, bars: pd.DataFrame) -> list[PatternEvent]: ...
+
+    def warmup_bars(self) -> int:
+        return 0
+
+    @staticmethod
+    def to_series(events: Sequence[PatternEvent], index: pd.DatetimeIndex) -> pd.Series:
+        """+1 bullish / -1 bearish / 0 none, aligned to ``index`` (for vectorised strategies)."""
+        values = np.zeros(len(index), dtype=np.int8)
+        for e in events:
+            if e.direction is not None and e.timestamp in index:
+                values[index.get_loc(e.timestamp)] = e.direction.sign
+        return pd.Series(values, index=index, dtype="int8")
 
 
 # --------------------------------------------------------------------------- strategies
 
 
+@dataclass(frozen=True, slots=True)
+class IndicatorRequirement:
+    """An indicator a strategy needs precomputed, available as column(s) prefixed ``alias``."""
+
+    name: str
+    params: Mapping[str, Any] = field(default_factory=dict)
+    alias: str = ""
+    timeframe: Timeframe | None = None
+    """``None`` means the strategy's primary timeframe."""
+
+    @property
+    def column(self) -> str:
+        return self.alias or self.name
+
+
 @dataclass(slots=True)
 class StrategyContext:
-    """What a strategy knows besides its own bars. The engine owns and updates it."""
+    """What a strategy sees. The engine owns it and advances ``view`` bar by bar.
+
+    ``view`` cannot reach bars after the current one. ``frames`` holds the other timeframes
+    requested via ``required_timeframes``, already aligned so each row only reflects
+    higher-timeframe bars that had *closed* by the primary bar's close.
+    """
 
     instrument: Instrument
     timeframe: Timeframe
+    view: BarView | None = None
     position: int = 0
     """Signed open quantity (+ long, - short, 0 flat)."""
+    equity: float = 0.0
+    frames: dict[Timeframe, BarView] = field(default_factory=dict)
     state: dict[str, Any] = field(default_factory=dict)
     """Scratch space a strategy may use between bars."""
+
+    @property
+    def bar(self) -> BarView:
+        if self.view is None:
+            raise RuntimeError("No current bar: on_bar was called before the engine set a view")
+        return self.view
+
+    @property
+    def is_flat(self) -> bool:
+        return self.position == 0
 
 
 class Strategy[P: Params](Plugin[P]):
     """A trading strategy. One file per strategy in ``backtestlab/strategies/``.
 
-    Lifecycle per instrument: ``prepare`` once (vectorised features), then ``on_bar`` for each
-    bar. A signal emitted on bar t is filled by the fill model on bar t+1 or later.
+    Lifecycle per instrument:
+
+    1. ``prepare(bars)`` once: add vectorised, causal feature columns.
+    2. ``on_init(ctx)`` once, before the first bar.
+    3. ``on_bar(ctx)`` at the close of each bar after warm-up. A signal emitted on bar t is
+       filled by the fill model on bar t+1 or later.
     """
 
-    @abstractmethod
-    def prepare(self, bars: pd.DataFrame, ctx: StrategyContext) -> pd.DataFrame:
+    def required_timeframes(self) -> tuple[Timeframe, ...]:
+        """Extra timeframes beyond the primary one (e.g. a daily trend filter)."""
+        return ()
+
+    def required_indicators(self) -> tuple[IndicatorRequirement, ...]:
+        """Indicators the engine computes and joins onto the bars before ``prepare``."""
+        return ()
+
+    def prepare(self, bars: pd.DataFrame) -> pd.DataFrame:
         """Return ``bars`` with added feature columns. Features must be causal."""
+        return bars
+
+    def on_init(self, ctx: StrategyContext) -> None:
+        """Called once per instrument before the first bar."""
 
     @abstractmethod
-    def on_bar(self, view: BarView, ctx: StrategyContext) -> Sequence[Signal]:
-        """Decide at the close of the current bar. ``view`` cannot reach future bars."""
+    def on_bar(self, ctx: StrategyContext) -> Sequence[Signal]:
+        """Decide at the close of ``ctx.bar``."""
 
     def warmup_bars(self) -> int:
         """Bars to skip before ``on_bar`` is first called."""
@@ -138,10 +228,20 @@ class Strategy[P: Params](Plugin[P]):
 
 
 class CostModel[P: Params](Plugin[P]):
-    """Charges for a single fill (brokerage, taxes, fees, slippage)."""
+    """Statutory and broker charges for a single fill (brokerage, STT, fees, GST, stamp)."""
 
     @abstractmethod
     def costs(self, fill: Fill, instrument: Instrument, *, is_entry: bool) -> CostBreakdown: ...
+
+
+class SlippageModel[P: Params](Plugin[P]):
+    """Moves a reference price against the trader to model spread and impact."""
+
+    @abstractmethod
+    def apply(
+        self, price: float, side: OrderSide, quantity: int, bar: BarRow, instrument: Instrument
+    ) -> float:
+        """Return the slipped price: >= ``price`` for buys, <= ``price`` for sells."""
 
 
 class FillModel[P: Params](Plugin[P]):
@@ -159,18 +259,35 @@ class PositionSizer[P: Params](Plugin[P]):
     def size(self, signal: Signal, price: float, equity: float, instrument: Instrument) -> int: ...
 
 
+class OutcomeClassifier[P: Params](Plugin[P]):
+    """Decides whether a closed trade counts as SUCCESS, FAILURE or BREAKEVEN."""
+
+    @abstractmethod
+    def classify(self, trade: Trade) -> TradeOutcome: ...
+
+    def apply(self, trade: Trade) -> Trade:
+        return trade.with_outcome(self.classify(trade))
+
+
 # --------------------------------------------------------------------------- data access
 
 
-@runtime_checkable
-class DataSource(Protocol):
-    """Where raw candles come from (Kite, CSV, a vendor). Returns a valid bar frame."""
+class DataSource[P: Params](Plugin[P]):
+    """Where raw candles and the instrument master come from (Kite, CSV, a vendor)."""
 
-    name: str
+    @abstractmethod
+    def get_instruments(self, exchange: Exchange | None = None) -> list[Instrument]:
+        """Instrument master, optionally for one exchange."""
 
-    def fetch(
+    @abstractmethod
+    def get_history(
         self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
-    ) -> pd.DataFrame: ...
+    ) -> pd.DataFrame:
+        """Bars in ``[start, end]`` as a valid bar frame (see ``validate_bars``)."""
+
+    def supports(self, timeframe: Timeframe) -> bool:
+        """Whether ``get_history`` serves this timeframe natively."""
+        return True
 
 
 @runtime_checkable

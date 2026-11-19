@@ -3,25 +3,31 @@
 Must not import Kite, the database, or any web framework.
 """
 
-from backtestlab.core.bars import BarRow, BarView, price_series, validate_bars
+from backtestlab.core.bars import BarRow, BarSeries, BarView, price_series, validate_bars
 from backtestlab.core.enums import (
     Exchange,
     ExitReason,
     OptionType,
+    OrderSide,
     OrderType,
     PriceSource,
+    RunStatus,
     Segment,
     Side,
+    SignalAction,
     SignalIntent,
     TradeOutcome,
 )
 from backtestlab.core.market import IST, SESSION_CLOSE, SESSION_OPEN, to_ist
 from backtestlab.core.models import (
     BacktestConfig,
+    BacktestRun,
+    Candle,
     CostBreakdown,
     Fill,
     Instrument,
     Order,
+    Position,
     Signal,
     Trade,
 )
@@ -33,8 +39,11 @@ __all__ = [
     "SESSION_CLOSE",
     "SESSION_OPEN",
     "BacktestConfig",
+    "BacktestRun",
     "BarRow",
+    "BarSeries",
     "BarView",
+    "Candle",
     "CostBreakdown",
     "Exchange",
     "ExitReason",
@@ -42,11 +51,15 @@ __all__ = [
     "Instrument",
     "OptionType",
     "Order",
+    "OrderSide",
     "OrderType",
+    "Position",
     "PriceSource",
+    "RunStatus",
     "Segment",
     "Side",
     "Signal",
+    "SignalAction",
     "SignalIntent",
     "Timeframe",
     "Trade",

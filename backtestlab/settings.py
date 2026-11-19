@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,9 +15,30 @@ class MissingCredentialsError(RuntimeError):
     pass
 
 
+class CostDefaults(BaseModel):
+    """Defaults a backtest uses when its config does not name its own models / params.
+
+    Override with ``COSTS__<FIELD>``, e.g. ``COSTS__SLIPPAGE_BPS=3``.
+    """
+
+    model_config = {"frozen": True}
+
+    cost_model: str = "zerodha"
+    slippage_model: str = "fixed_bps"
+    slippage_bps: float = Field(default=5.0, ge=0)
+    brokerage_per_order: float = Field(default=20.0, ge=0)
+    """Flat brokerage cap per executed order, in rupees (Zerodha intraday/F&O)."""
+    brokerage_pct: float = Field(default=0.03, ge=0)
+    """Percentage brokerage before the cap applies."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", frozen=True
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_nested_delimiter="__",
+        extra="ignore",
+        frozen=True,
     )
 
     kite_api_key: SecretStr | None = None
@@ -25,7 +47,11 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data_store")
     database_url: str = "sqlite:///./data_store/backtestlab.db"
-    log_level: str = "INFO"
+    plugins_dir: Path | None = None
+    """Extra directory of plugin files, loaded alongside the built-in ones."""
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_format: Literal["console", "json"] = "console"
+    costs: CostDefaults = Field(default_factory=CostDefaults)
 
     def kite_credentials(self) -> tuple[str, str, str]:
         """Return (api_key, api_secret, access_token). Errors name the missing variables only."""

@@ -6,6 +6,7 @@ A bar frame is a ``pd.DataFrame`` indexed by a tz-aware ``DatetimeIndex`` in Asi
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
@@ -15,6 +16,8 @@ import pandas as pd
 
 from backtestlab.core.enums import PriceSource
 from backtestlab.core.market import IST_NAME
+from backtestlab.core.models import Candle
+from backtestlab.core.timeframe import Timeframe
 
 OHLC_COLUMNS: tuple[str, ...] = ("open", "high", "low", "close")
 REQUIRED_COLUMNS: tuple[str, ...] = (*OHLC_COLUMNS, "volume")
@@ -155,3 +158,71 @@ def bar_row(df: pd.DataFrame, i: int) -> BarRow:
         volume=float(r["volume"]),
         oi=None if oi is None or pd.isna(oi) else float(oi),
     )
+
+
+class BarSeries:
+    """A validated bar frame for one instrument and timeframe.
+
+    Thin wrapper so the instrument/timeframe travel with the data. The frame is validated on
+    construction and exposed read-only through :attr:`frame` (a copy) or :meth:`view`.
+    """
+
+    __slots__ = ("_df", "instrument", "timeframe")
+
+    def __init__(self, instrument: str, timeframe: Timeframe, df: pd.DataFrame) -> None:
+        self.instrument = instrument
+        self.timeframe = timeframe
+        self._df = validate_bars(df)
+
+    @classmethod
+    def from_candles(
+        cls, instrument: str, timeframe: Timeframe, candles: Iterable[Candle]
+    ) -> BarSeries:
+        rows = [c.model_dump() for c in candles]
+        columns = [*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]
+        if not rows:
+            empty = pd.DataFrame(
+                {c: pd.Series(dtype=float) for c in columns},
+                index=pd.DatetimeIndex([], tz=IST_NAME),
+            )
+            return cls(instrument, timeframe, empty)
+        df = pd.DataFrame(rows).set_index("timestamp")
+        df.index = pd.DatetimeIndex(df.index).tz_convert(IST_NAME).rename(None)
+        if df["oi"].isna().all():
+            df = df.drop(columns="oi")
+        return cls(instrument, timeframe, df.astype(float))
+
+    @property
+    def frame(self) -> pd.DataFrame:
+        return self._df.copy()
+
+    @property
+    def index(self) -> pd.DatetimeIndex:
+        return cast(pd.DatetimeIndex, self._df.index)
+
+    @property
+    def has_oi(self) -> bool:
+        return "oi" in self._df.columns
+
+    def __len__(self) -> int:
+        return len(self._df)
+
+    def view(self, i: int) -> BarView:
+        return BarView(self._df, i)
+
+    def candles(self) -> Iterator[Candle]:
+        for i in range(len(self._df)):
+            r = bar_row(self._df, i)
+            yield Candle(
+                timestamp=r.timestamp,
+                open=r.open,
+                high=r.high,
+                low=r.low,
+                close=r.close,
+                volume=r.volume,
+                oi=r.oi,
+            )
+
+    def __repr__(self) -> str:
+        span = f"{self.index[0]} -> {self.index[-1]}" if len(self) else "empty"
+        return f"BarSeries({self.instrument!r}, {self.timeframe.value}, {len(self)} bars, {span})"

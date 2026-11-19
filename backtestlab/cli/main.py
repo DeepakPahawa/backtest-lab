@@ -1,0 +1,87 @@
+"""``backtestlab`` command-line interface."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from backtestlab.core import registry
+from backtestlab.log import configure_logging
+from backtestlab.settings import get_settings
+
+app = typer.Typer(help="BacktestLab: backtesting for Indian markets.", no_args_is_help=True)
+plugins_app = typer.Typer(help="Inspect registered plugins.", no_args_is_help=True)
+app.add_typer(plugins_app, name="plugins")
+
+
+@app.callback()
+def main(
+    plugins_dir: Annotated[
+        Path | None,
+        typer.Option(help="Extra plugin directory (default: PLUGINS_DIR from settings)."),
+    ] = None,
+) -> None:
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
+    extra = plugins_dir or settings.plugins_dir
+    if extra is not None:
+        try:
+            registry.add_plugin_dir(extra)
+        except registry.RegistryError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--plugins-dir") from exc
+
+
+def _registries(kind: str | None) -> list[registry.Registry[object]]:
+    if kind is None:
+        return list(registry.REGISTRIES.values())
+    try:
+        return [registry.get_registry(kind)]
+    except registry.UnknownPluginError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--kind") from exc
+
+
+@plugins_app.command("list")
+def list_plugins(
+    kind: Annotated[
+        str | None, typer.Option("--kind", "-k", help="Only this kind, e.g. strategies.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
+) -> None:
+    """List every plugin kind and the plugins registered under it."""
+    try:
+        info = {r.kind: r.describe_all() for r in _registries(kind)}
+    except registry.PluginLoadError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    if as_json:
+        typer.echo(json.dumps({k: [p.to_dict() for p in v] for k, v in info.items()}, indent=2))
+        return
+    for k, plugins in info.items():
+        typer.secho(f"{k} ({len(plugins)})", bold=True)
+        if not plugins:
+            typer.echo("  (none)")
+        width = max((len(p.name) for p in plugins), default=0)
+        for p in plugins:
+            summary = f"  {p.summary}" if p.summary else ""
+            typer.echo(f"  {p.name:<{width}}  v{p.version}{summary}")
+
+
+@plugins_app.command("show")
+def show_plugin(
+    kind: Annotated[str, typer.Argument(help="Plugin kind, e.g. strategies or strategy.")],
+    name: Annotated[str, typer.Argument(help="Registered plugin name.")],
+) -> None:
+    """Show one plugin's details and its params JSON Schema."""
+    try:
+        info = registry.get_registry(kind).describe(name)
+    except registry.RegistryError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(info.to_dict(), indent=2))
+
+
+if __name__ == "__main__":
+    app()
