@@ -5,13 +5,19 @@ description = "Modular backtesting platform for Indian markets (NSE/BSE/NFO) on 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "duckdb>=2.0.0",
+    "fastapi>=0.165.0",
+    "kiteconnect>=5.2.2",
     "numpy>=2.0",
     "pandas>=2.2",
+    "pyarrow>=26.0.1",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
     "pyyaml>=6.0",
+    "requests>=2.34.2",
     "structlog>=26.1.0",
     "typer>=0.29.2",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]
@@ -41,10 +47,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "DTZ", "PT", "PL"]
-ignore = ["PLR0913", "PLR2004"]
+ignore = ["PLR0913", "PLR2004", "PLC0415"]  # PLC0415: heavy deps (kiteconnect, duckdb) load lazily
 
 [tool.ruff.lint.per-file-ignores]
-"backtestlab/tests/**" = ["PLR2004", "S101"]
+"backtestlab/tests/**" = ["PLR2004", "S101", "PLR0917"]
+"backtestlab/cli/**" = ["PLR0917"]  # Typer commands take one positional per CLI option
 
 [tool.mypy]
 python_version = "3.12"
@@ -59,3 +66,7 @@ strict = true
 [tool.pytest.ini_options]
 testpaths = ["backtestlab/tests"]
 addopts = "-q --strict-markers"
+
+[[tool.mypy.overrides]]
+module = ["kiteconnect", "pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

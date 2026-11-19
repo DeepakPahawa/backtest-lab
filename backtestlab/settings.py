@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     kite_api_key: SecretStr | None = None
     kite_api_secret: SecretStr | None = None
     kite_access_token: SecretStr | None = None
+    """Optional override. Normally ``backtestlab kite login`` caches the daily token instead."""
+    kite_callback_host: str = "127.0.0.1"
+    kite_callback_port: int = Field(default=5000, ge=1, le=65535)
+    """Local port for the login callback; set the app's redirect URL in the Kite developer
+    console to ``http://127.0.0.1:5000/kite/callback``."""
+    kite_hist_rate: float = Field(default=3.0, gt=0)
+    """Max historical-data requests per second."""
+    kite_max_retries: int = Field(default=5, ge=0)
 
     data_dir: Path = Path("./data_store")
     database_url: str = "sqlite:///./data_store/backtestlab.db"
@@ -67,6 +75,30 @@ class Settings(BaseSettings):
             )
         key, secret, token = (v.get_secret_value() for v in values.values() if v is not None)
         return key, secret, token
+
+    def kite_app_credentials(self) -> tuple[str, str]:
+        """Return (api_key, api_secret), needed for the login flow."""
+        values = {"KITE_API_KEY": self.kite_api_key, "KITE_API_SECRET": self.kite_api_secret}
+        missing = [k for k, v in values.items() if v is None or not v.get_secret_value()]
+        if missing:
+            raise MissingCredentialsError(
+                f"Set {', '.join(missing)} in .env or the environment (see .env.example)"
+            )
+        key, secret = (v.get_secret_value() for v in values.values() if v is not None)
+        return key, secret
+
+    @property
+    def kite_session_file(self) -> Path:
+        """Cached daily Kite session (access token + login time), mode 0600."""
+        return self.data_dir / ".kite_session.json"
+
+    @property
+    def database_path(self) -> Path:
+        """Filesystem path of the SQLite metadata database (``sqlite:///path``)."""
+        prefix = "sqlite:///"
+        if not self.database_url.startswith(prefix):
+            raise ValueError(f"DATABASE_URL must start with {prefix!r}, got {self.database_url!r}")
+        return Path(self.database_url.removeprefix(prefix))
 
     @property
     def candles_dir(self) -> Path:

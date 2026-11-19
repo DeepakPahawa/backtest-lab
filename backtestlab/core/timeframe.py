@@ -14,6 +14,7 @@ class Timeframe(StrEnum):
     M1 = "1min"
     M3 = "3min"
     M5 = "5min"
+    M10 = "10min"
     M15 = "15min"
     M30 = "30min"
     H1 = "1H"
@@ -82,6 +83,7 @@ _INTRADAY_MINUTES: dict[Timeframe, int] = {
     Timeframe.M1: 1,
     Timeframe.M3: 3,
     Timeframe.M5: 5,
+    Timeframe.M10: 10,
     Timeframe.M15: 15,
     Timeframe.M30: 30,
     Timeframe.H1: 60,
@@ -93,6 +95,7 @@ _KITE_INTERVALS: dict[Timeframe, str] = {
     Timeframe.M1: "minute",
     Timeframe.M3: "3minute",
     Timeframe.M5: "5minute",
+    Timeframe.M10: "10minute",
     Timeframe.M15: "15minute",
     Timeframe.M30: "30minute",
     Timeframe.H1: "60minute",
@@ -107,10 +110,13 @@ _RESAMPLE_BASE: dict[Timeframe, Timeframe] = {
 }
 
 _ALIASES: dict[str, Timeframe] = {
+    # Kite interval names ("60minute", "day", ...) parse too.
+    **{interval: tf for tf, interval in _KITE_INTERVALS.items()},
     "1m": Timeframe.M1,
     "minute": Timeframe.M1,
     "3m": Timeframe.M3,
     "5m": Timeframe.M5,
+    "10m": Timeframe.M10,
     "15m": Timeframe.M15,
     "30m": Timeframe.M30,
     "1h": Timeframe.H1,

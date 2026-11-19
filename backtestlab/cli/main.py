@@ -8,6 +8,8 @@ from typing import Annotated
 
 import typer
 
+from backtestlab.cli.data_cmds import data_app
+from backtestlab.cli.kite_cmds import kite_app
 from backtestlab.core import registry
 from backtestlab.log import configure_logging
 from backtestlab.settings import get_settings
@@ -15,6 +17,8 @@ from backtestlab.settings import get_settings
 app = typer.Typer(help="BacktestLab: backtesting for Indian markets.", no_args_is_help=True)
 plugins_app = typer.Typer(help="Inspect registered plugins.", no_args_is_help=True)
 app.add_typer(plugins_app, name="plugins")
+app.add_typer(kite_app, name="kite")
+app.add_typer(data_app, name="data")
 
 
 @app.callback()

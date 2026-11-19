@@ -14,10 +14,38 @@ import structlog
 
 LogFormat = Literal["console", "json"]
 
+SECRET_KEYS = frozenset(
+    {"access_token", "request_token", "public_token", "refresh_token", "enctoken", "api_secret"}
+)
+"""Event keys whose values are always replaced by ``***`` (``instrument_token`` is not secret)."""
+
+_NOISY_LOGGERS = ("kiteconnect", "urllib3")
+"""Third-party loggers capped at WARNING: kiteconnect logs raw responses (including the
+access token from ``generate_session``) at DEBUG."""
+
+
+def redact_secrets(_logger: Any, _method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    for key in SECRET_KEYS.intersection(event_dict):
+        event_dict[key] = "***"
+    return event_dict
+
+
+class _StderrHandler(logging.StreamHandler):  # type: ignore[type-arg]
+    """Writes to whatever ``sys.stderr`` is *now* (test runners swap it), not at setup time."""
+
+    @property
+    def stream(self) -> Any:
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, _value: Any) -> None:
+        pass
+
 
 def configure_logging(level: str = "INFO", fmt: LogFormat = "console") -> None:
     shared: list[Any] = [
         structlog.contextvars.merge_contextvars,
+        redact_secrets,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=False),
@@ -42,11 +70,13 @@ def configure_logging(level: str = "INFO", fmt: LogFormat = "console") -> None:
             renderer,
         ],
     )
-    handler = logging.StreamHandler(sys.stderr)
+    handler = _StderrHandler()
     handler.setFormatter(formatter)
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
+    for name in _NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(max(logging.WARNING, root.level))
 
 
 def get_logger(name: str | None = None, **context: Any) -> structlog.stdlib.BoundLogger:
