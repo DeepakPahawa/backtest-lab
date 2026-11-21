@@ -119,6 +119,14 @@ class BarView:
         return cast(datetime, self._df.index[self._i].to_pydatetime())
 
     @property
+    def bar_end(self) -> datetime:
+        """When the current bar completes (frames from the timeframe loader carry ``bar_end``;
+        the bar's start is :attr:`timestamp`)."""
+        if "bar_end" not in self._df.columns:
+            raise KeyError("This bar frame has no bar_end column")
+        return pd.Timestamp(self._df["bar_end"].iloc[self._i]).to_pydatetime()
+
+    @property
     def frame(self) -> pd.DataFrame:
         """Bars ``0..i`` inclusive, as a copy so callers cannot write into the source."""
         return self._df.iloc[: self._i + 1].copy()

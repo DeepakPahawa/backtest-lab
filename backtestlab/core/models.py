@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, computed_field, model_validator
 
@@ -312,6 +312,9 @@ class BacktestConfig(DomainModel):
     sizer_params: dict[str, JsonValue] = Field(default_factory=dict)
     outcome_classifier: str = "net_pnl"
     outcome_params: dict[str, JsonValue] = Field(default_factory=dict)
+    h1_last_bar: Literal["separate", "merge"] = "separate"
+    """How the 15:15-15:30 1H bar was treated: its own bar (Kite / broker charts) or merged
+    into the 14:15 bar. Part of the hash because it changes the primary bars."""
     seed: int = 0
 
     @model_validator(mode="after")

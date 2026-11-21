@@ -298,6 +298,7 @@ class TestBacktestConfig:
         assert self.base(params={"fast": 11, "slow": 30}).config_hash() != h
         assert self.base(timeframe=Timeframe.H4).config_hash() != h
         assert self.base(seed=1).config_hash() != h
+        assert self.base(h1_last_bar="merge").config_hash() != h
         assert self.base(cost_model="zero").config_hash() != h
 
     def test_hash_survives_json_round_trip(self) -> None:

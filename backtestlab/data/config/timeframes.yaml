@@ -1,0 +1,21 @@
+# How native bars are interpreted and how higher timeframes are built.
+# Override this whole file with DATA_DIR/timeframes.yaml.
+
+# Kite's last 60minute bar of a regular session is 15:15-15:30 (15 minutes).
+#   separate: keep it as its own bar (matches Kite and broker charts)
+#   merge:    fold it into the 14:15 bar, which then runs 14:15-15:30
+h1_last_bar: separate
+
+# 4H bucket start times, anchored to the NSE session open (not clock hours). Each bucket runs
+# until the next start; the last one runs to the session close (15:30).
+#   09:15-13:15 = four 1H bars; 13:15-15:30 = three 1H bars (incl. the 15:15 partial).
+h4_bucket_starts: ["09:15", "13:15"]
+
+# Hours of special sessions (Muhurat trading, special live sessions) listed in
+# nse_holidays.yaml. A special session without hours here is assumed to run until the end of
+# its calendar day for bar-close purposes, so its daily/weekly/monthly bars are never seen as
+# closed too early. Its intraday bars are bucketed from the session's first bar, four 1H bars
+# per 4H bar. Example:
+#   special_session_hours:
+#     2024-11-01: ["18:00", "19:00"]
+special_session_hours: {}

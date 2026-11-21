@@ -121,6 +121,16 @@ CREATE TABLE IF NOT EXISTS series (
     PRIMARY KEY (key, timeframe)
 );
 
+CREATE TABLE IF NOT EXISTS resampled_series (
+    key           TEXT NOT NULL,
+    timeframe     TEXT NOT NULL,
+    base_timeframe TEXT NOT NULL,
+    fingerprint   TEXT NOT NULL,
+    rows          INTEGER NOT NULL,
+    built_at      TEXT NOT NULL,
+    PRIMARY KEY (key, timeframe)
+);
+
 CREATE TABLE IF NOT EXISTS fetch_jobs (
     job_id      TEXT PRIMARY KEY,
     created_at  TEXT NOT NULL,

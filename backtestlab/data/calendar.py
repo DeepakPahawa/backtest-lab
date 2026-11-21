@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable
 from datetime import date, timedelta
 from functools import lru_cache
@@ -37,6 +38,16 @@ class TradingCalendar:
     def covers(self, d: date) -> bool:
         """Whether the holiday list includes ``d``'s year (otherwise checks are unreliable)."""
         return d.year in self.covered_years
+
+    def is_special(self, d: date) -> bool:
+        """A special session (Muhurat etc.): open on a weekend/holiday, maybe at odd hours."""
+        return d in self.special_sessions
+
+    def fingerprint(self) -> str:
+        """Stable hash of the holiday and special-session lists (for cache invalidation)."""
+        text = ",".join(sorted(d.isoformat() for d in self.holidays))
+        text += "|" + ",".join(sorted(d.isoformat() for d in self.special_sessions))
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def load_calendar(path: str | Path | None = None) -> TradingCalendar:

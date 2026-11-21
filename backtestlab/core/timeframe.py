@@ -1,7 +1,10 @@
 """Timeframes and how each maps to Kite's native intervals.
 
-Kite serves minute, 3/5/10/15/30/60-minute and day candles. 2H and 4H are built from 60-minute
-bars, and 1W / 1M from daily bars, by the resampler in ``backtestlab.data``.
+Backtest timeframes are 1H, 4H, 1D, 1W and 1M; the minute timeframes are for internal use.
+
+Kite serves minute, 3/5/10/15/30/60-minute and day candles, so 1H and 1D are fetched directly.
+4H is built from 60-minute bars, and 1W / 1M from daily bars, by the resampler in
+``backtestlab.data``.
 """
 
 from __future__ import annotations
@@ -18,7 +21,6 @@ class Timeframe(StrEnum):
     M15 = "15min"
     M30 = "30min"
     H1 = "1H"
-    H2 = "2H"
     H4 = "4H"
     D1 = "1D"
     W1 = "1W"
@@ -87,7 +89,6 @@ _INTRADAY_MINUTES: dict[Timeframe, int] = {
     Timeframe.M15: 15,
     Timeframe.M30: 30,
     Timeframe.H1: 60,
-    Timeframe.H2: 120,
     Timeframe.H4: 240,
 }
 
@@ -103,7 +104,6 @@ _KITE_INTERVALS: dict[Timeframe, str] = {
 }
 
 _RESAMPLE_BASE: dict[Timeframe, Timeframe] = {
-    Timeframe.H2: Timeframe.H1,
     Timeframe.H4: Timeframe.H1,
     Timeframe.W1: Timeframe.D1,
     Timeframe.MN1: Timeframe.D1,
@@ -121,7 +121,6 @@ _ALIASES: dict[str, Timeframe] = {
     "30m": Timeframe.M30,
     "1h": Timeframe.H1,
     "60min": Timeframe.H1,
-    "2h": Timeframe.H2,
     "4h": Timeframe.H4,
     "1d": Timeframe.D1,
     "d": Timeframe.D1,

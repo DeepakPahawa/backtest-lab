@@ -134,6 +134,16 @@ def test_full_flow(env: FakeKite, tmp_path: Path) -> None:
     assert "NSE:RELIANCE" in out
     assert "1H" in out
     assert "(1" in invoke("data", "show", "TCS", "--tail", "3")
+    for interval, n_hint in (
+        ("4H", "built from 1H"),
+        ("1W", "built from 1D"),
+        ("1M", "built from 1D"),
+    ):
+        out = invoke("data", "show", "RELIANCE", "--interval", interval, "--tail", "2")
+        assert n_hint in out
+        assert "bar_end" in out
+    out = invoke("data", "show", "RELIANCE", "--interval", "4H", "--tail", "2")
+    assert "13:15:00" in out
     out = invoke("data", "sql", "SELECT count(DISTINCT symbol) AS n FROM candles")
     assert "2" in out
 

@@ -159,13 +159,20 @@ class IndicatorRequirement:
         return self.alias or self.name
 
 
+class TimeframeNotReadyError(LookupError):
+    """A higher timeframe has no fully closed bar yet at the current primary bar."""
+
+
 @dataclass(slots=True)
 class StrategyContext:
     """What a strategy sees. The engine owns it and advances ``view`` bar by bar.
 
-    ``view`` cannot reach bars after the current one. ``frames`` holds the other timeframes
-    requested via ``required_timeframes``, already aligned so each row only reflects
-    higher-timeframe bars that had *closed* by the primary bar's close.
+    ``view`` cannot reach bars after the current one. ``frames`` holds a view per confirm
+    timeframe (``required_timeframes``) that ends at the LAST FULLY CLOSED bar of that
+    timeframe, i.e. the last bar whose ``bar_end`` is at or before the current primary bar's
+    ``bar_end``. A higher-timeframe bar that is still forming is never visible.
+
+    Strategies read it through :meth:`data` and :meth:`indicator`.
     """
 
     instrument: Instrument
@@ -175,6 +182,9 @@ class StrategyContext:
     """Signed open quantity (+ long, - short, 0 flat)."""
     equity: float = 0.0
     frames: dict[Timeframe, BarView] = field(default_factory=dict)
+    confirm: tuple[Timeframe, ...] = ()
+    """The higher timeframes this run provides (a timeframe may be absent from ``frames``
+    until its first bar closes)."""
     state: dict[str, Any] = field(default_factory=dict)
     """Scratch space a strategy may use between bars."""
 
@@ -188,6 +198,45 @@ class StrategyContext:
     def is_flat(self) -> bool:
         return self.position == 0
 
+    def data(self, timeframe: Timeframe | None = None) -> BarView:
+        """Bars of ``timeframe`` up to the last closed one (the current bar for the primary).
+
+        Raises :class:`TimeframeNotReadyError` before the first higher-timeframe bar closes,
+        and ``KeyError`` for a timeframe the strategy did not request.
+        """
+        if timeframe is None or timeframe is self.timeframe:
+            return self.bar
+        if timeframe not in self.confirm:
+            requested = ", ".join(tf.value for tf in self.confirm) or "none"
+            raise KeyError(
+                f"{timeframe.value} was not requested in required_timeframes (have {requested})"
+            )
+        view = self.frames.get(timeframe)
+        if view is None:
+            raise TimeframeNotReadyError(
+                f"No {timeframe.value} bar has closed yet at {self.bar.timestamp.isoformat()}"
+            )
+        return view
+
+    def ready(self, timeframe: Timeframe) -> bool:
+        """Whether ``timeframe`` has a closed bar at the current primary bar."""
+        return timeframe is self.timeframe or timeframe in self.frames
+
+    def indicator(self, name: str, timeframe: Timeframe | None = None, ago: int = 0) -> float:
+        """Value of indicator column ``name`` on ``timeframe`` (``ago`` closed bars back).
+
+        NaN while the higher timeframe has no closed bar, or ``ago`` reaches before its first.
+        """
+        tf = timeframe or self.timeframe
+        if not self.ready(tf):
+            if tf not in self.confirm:
+                self.data(tf)  # raises KeyError
+            return float("nan")
+        view = self.data(tf)
+        if ago > view.i:
+            return float("nan")
+        return view.value(name, ago)
+
 
 class Strategy[P: Params](Plugin[P]):
     """A trading strategy. One file per strategy in ``backtestlab/strategies/``.
@@ -200,8 +249,15 @@ class Strategy[P: Params](Plugin[P]):
        filled by the fill model on bar t+1 or later.
     """
 
+    def primary_timeframe(self) -> Timeframe | None:
+        """The timeframe ``on_bar`` runs on; ``None`` means the run config's timeframe."""
+        return None
+
     def required_timeframes(self) -> tuple[Timeframe, ...]:
-        """Extra timeframes beyond the primary one (e.g. a daily trend filter)."""
+        """Confirm timeframes, each higher than the primary (e.g. ``(H4, D1, W1)``).
+
+        Values from these are only ever from their last fully closed bar.
+        """
         return ()
 
     def required_indicators(self) -> tuple[IndicatorRequirement, ...]:

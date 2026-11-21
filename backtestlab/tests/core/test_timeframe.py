@@ -6,7 +6,8 @@ from backtestlab.core.timeframe import Timeframe
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("2H", Timeframe.H2),
+        ("1H", Timeframe.H1),
+        ("60minute", Timeframe.H1),
         ("4h", Timeframe.H4),
         ("1D", Timeframe.D1),
         ("1W", Timeframe.W1),
@@ -26,11 +27,22 @@ def test_parse_unknown() -> None:
         Timeframe.parse("7H")
 
 
+@pytest.mark.parametrize("text", ["2H", "2h", "H2"])
+def test_2h_not_supported(text: str) -> None:
+    with pytest.raises(ValueError, match="Unknown timeframe"):
+        Timeframe.parse(text)
+
+
+def test_1h_is_native() -> None:
+    assert Timeframe.H1.is_native
+    assert Timeframe.H1.base is Timeframe.H1
+    assert Timeframe.H1.minutes == 60
+
+
 def test_native_and_resampled() -> None:
     assert Timeframe.H1.kite_interval == "60minute"
     assert Timeframe.D1.kite_interval == "day"
     for tf, base in [
-        (Timeframe.H2, Timeframe.H1),
         (Timeframe.H4, Timeframe.H1),
         (Timeframe.W1, Timeframe.D1),
         (Timeframe.MN1, Timeframe.D1),
@@ -43,7 +55,7 @@ def test_native_and_resampled() -> None:
 
 def test_intraday_minutes() -> None:
     assert Timeframe.H4.minutes == 240
-    assert Timeframe.H2.is_intraday
+    assert Timeframe.H1.is_intraday
     assert not Timeframe.D1.is_intraday
     with pytest.raises(ValueError, match="not an intraday"):
         _ = Timeframe.W1.minutes

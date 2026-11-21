@@ -15,7 +15,7 @@ from backtestlab.cli.common import fail, handle_errors
 from backtestlab.core.enums import Exchange, OptionType, Segment
 from backtestlab.core.models import Instrument
 from backtestlab.core.timeframe import Timeframe
-from backtestlab.data.calendar import load_calendar
+from backtestlab.data.calendar import TradingCalendar, load_calendar
 from backtestlab.data.db import MetaDB
 from backtestlab.data.instruments import DEFAULT_EXCHANGES, InstrumentMaster
 from backtestlab.data.kite_fetcher import (
@@ -27,7 +27,19 @@ from backtestlab.data.kite_fetcher import (
 )
 from backtestlab.data.quality import QualityIssue, check_series, save_report
 from backtestlab.data.ratelimit import Backoff, TokenBucket
+from backtestlab.data.resampler import (
+    RESAMPLED,
+    SeriesLoader,
+    cross_check_daily,
+    cross_check_h4,
+)
 from backtestlab.data.store import ParquetStore, load_corporate_actions
+from backtestlab.data.timeframes import (
+    H1AnchorError,
+    TimeframeConfig,
+    load_h1,
+    load_timeframe_config,
+)
 from backtestlab.data.timeutil import as_ist, now_ist
 from backtestlab.data.universe import load_universe, sync_universe
 from backtestlab.settings import Settings, get_settings
@@ -58,6 +70,20 @@ class Ctx:
     @cached_property
     def store(self) -> ParquetStore:
         return ParquetStore(self.settings.candles_dir, self.db)
+
+    @cached_property
+    def calendar(self) -> TradingCalendar:
+        override = self.settings.data_dir / "nse_holidays.yaml"
+        return load_calendar(override if override.exists() else None)
+
+    @cached_property
+    def tf_config(self) -> TimeframeConfig:
+        override = self.settings.data_dir / "timeframes.yaml"
+        return load_timeframe_config(override if override.exists() else None)
+
+    @cached_property
+    def loader(self) -> SeriesLoader:
+        return SeriesLoader(self.store, self.calendar, self.tf_config)
 
     @cached_property
     def master(self) -> InstrumentMaster:
@@ -369,15 +395,20 @@ def show(
     exchange: Annotated[str, typer.Option("--exchange", "-x")] = "NSE",
     tail: Annotated[int, typer.Option()] = 10,
 ) -> None:
-    """Print the last bars of a stored series, read through the ``store`` DataSource."""
+    """Print the last bars of a series: 1H/1D as stored, 4H/1W/1M resampled (and cached)."""
     from backtestlab.data.sources.store import StoreDataSource
 
     ctx = _ctx()
     key = f"{_exchange(exchange).value}:{symbol.upper()}"
     tf = _timeframe(interval)
-    info = ctx.store.series_info(key, tf)
+    info = ctx.store.series_info(key, tf.base)
     if info is None or info.first_ts is None or info.last_ts is None:
-        fail(f"No stored {tf.value} data for {key}")
+        fail(f"No stored {tf.base.value} data for {key}")
+    if tf in RESAMPLED:
+        out = ctx.loader.load(info.instrument, tf)
+        typer.echo(out.drop(columns="bar_start").tail(tail).to_string())
+        typer.echo(f"({len(out)} bars, built from {tf.base.value})")
+        return
     src = StoreDataSource(store=ctx.store)
     df = src.get_history(info.instrument, tf, info.first_ts, info.last_ts)
     typer.echo(df.tail(tail).to_string())
@@ -407,8 +438,7 @@ def check(
 ) -> None:
     """Data-quality report for stored series; saved to the data_quality table."""
     ctx = _ctx()
-    override = ctx.settings.data_dir / "nse_holidays.yaml"
-    calendar = load_calendar(override if override.exists() else None)
+    calendar = ctx.calendar
     tf_filter = _timeframe(interval) if interval else None
     wanted = {s.upper() for s in _csv(symbols)}
     issues: list[QualityIssue] = []
@@ -421,6 +451,8 @@ def check(
         df = ctx.store.read(info.instrument, info.timeframe)
         issues += check_series(df, info.instrument, info.timeframe, calendar)
         checked += 1
+        if info.timeframe is Timeframe.H1:
+            issues += _cross_checks(ctx, info.instrument, tf_filter)
     run_id = save_report(ctx.db, issues)
     if as_json:
         typer.echo(
@@ -440,6 +472,27 @@ def check(
     )
     if errors:
         raise typer.Exit(1)
+
+
+def _cross_checks(
+    ctx: Ctx, instrument: Instrument, tf_filter: Timeframe | None
+) -> list[QualityIssue]:
+    """1H anchoring, 4H vs its 1H bars, and 1D vs the day's 1H bars."""
+    cal, cfg = ctx.calendar, ctx.tf_config
+    try:
+        h1 = load_h1(ctx.store, instrument, cfg, cal, last_bar="separate")
+    except H1AnchorError as exc:
+        return [QualityIssue(instrument.key, Timeframe.H1, "h1_anchoring", "error", 1, (str(exc),))]
+    issues: list[QualityIssue] = []
+    if tf_filter in (None, Timeframe.H1, Timeframe.H4):
+        h4 = ctx.loader.load(instrument, Timeframe.H4)
+        issues += cross_check_h4(instrument, h1, h4, cfg, cal)
+    if tf_filter in (None, Timeframe.H1, Timeframe.D1) and ctx.store.files(
+        instrument, Timeframe.D1
+    ):
+        d1 = ctx.store.read(instrument, Timeframe.D1)
+        issues += cross_check_daily(instrument, h1, d1, cal)
+    return issues
 
 
 # --------------------------------------------------------------------------- import / adjust
