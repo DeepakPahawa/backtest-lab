@@ -108,11 +108,40 @@ class Indicator[P: Params](Plugin[P]):
 PatternKind = Literal["candlestick", "chart"]
 
 
+class KeyPoint(BaseModel):
+    """A labelled price point of a pattern (a peak, a shoulder, the cup bottom...)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label: str
+    timestamp: ISTDatetime
+    price: float
+
+
+class TrendLine(BaseModel):
+    """A straight line of a pattern (neckline, triangle side...) between two bars."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label: str
+    start: ISTDatetime
+    start_price: float
+    end: ISTDatetime
+    end_price: float
+
+
 class PatternEvent(BaseModel):
     """A detected pattern, reported on the bar where it is *confirmed* (never earlier).
 
-    ``start`` is where the pattern's formation began (equal to ``timestamp`` for one-bar
-    candlestick patterns). ``direction`` is ``None`` for neutral patterns (e.g. doji).
+    ``timestamp`` (alias :attr:`confirmed_at`) is the bar whose close confirms the pattern: the
+    breakout close for chart patterns, the last candle for candlestick patterns. Nothing after
+    that bar was used to emit the event. ``start`` / ``end`` bound the formation itself
+    (``end`` is its last key point, before the breakout). ``direction`` is ``None`` for
+    neutral patterns (e.g. doji).
+
+    ``level`` is the neckline / trendline value the breakout closed beyond, ``target`` the
+    measured-move projection and ``invalidation`` the price that proves the pattern wrong
+    (the stop used for pattern statistics).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -120,15 +149,36 @@ class PatternEvent(BaseModel):
     pattern: str
     timestamp: ISTDatetime
     start: ISTDatetime | None = None
+    end: ISTDatetime | None = None
     direction: Side | None = None
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    points: tuple[KeyPoint, ...] = ()
+    lines: tuple[TrendLine, ...] = ()
+    level: float | None = None
+    target: float | None = None
+    invalidation: float | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+    @property
+    def confirmed_at(self) -> datetime:
+        return self.timestamp
+
+    @property
+    def bias(self) -> Literal["bullish", "bearish", "neutral"]:
+        if self.direction is None:
+            return "neutral"
+        return "bullish" if self.direction is Side.LONG else "bearish"
 
 
 class PatternDetector[P: Params](Plugin[P]):
-    """Causal pattern detector. Must not use bars after an event's ``timestamp`` to emit it."""
+    """Causal pattern detector. Must not use bars after an event's ``timestamp`` to emit it.
+
+    ``detect`` takes OHLCV bars (any timeframe) indexed by bar start and returns events in
+    ``timestamp`` order. ``patterns`` lists the event names the detector can emit.
+    """
 
     kind: ClassVar[PatternKind] = "candlestick"
+    patterns: ClassVar[tuple[str, ...]] = ()
 
     @abstractmethod
     def detect(self, bars: pd.DataFrame) -> list[PatternEvent]: ...

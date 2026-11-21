@@ -67,6 +67,21 @@ backtestlab indicators list
 backtestlab indicators compute RELIANCE H4 RSI --length 14 --source hlc3
 ```
 
+## Patterns
+
+20 chart patterns (double/triple tops and bottoms, head & shoulders, triangles, wedges, flags,
+pennants, cup & handle, rectangles, channels, support/resistance zones) and 15 candlestick
+patterns, all `PatternDetector` plugins on any timeframe. Each event is reported on the bar
+whose close confirms it, with key points, breakout level, target and invalidation. Every
+detected pattern is stored with its forward outcome for per-timeframe / per-industry success
+rates. See [docs/patterns.md](docs/patterns.md).
+
+```bash
+backtestlab patterns scan --universe NIFTY50 --tf D1 --since 2024-01-01
+backtestlab patterns chart 42            # candlestick chart of pattern #42 (HTML)
+backtestlab patterns stats --by pattern,timeframe,industry
+```
+
 ## Market data (Kite Connect)
 
 One-time: create a Kite Connect app, put `KITE_API_KEY` / `KITE_API_SECRET` in `.env`, and set
