@@ -82,6 +82,23 @@ backtestlab patterns chart 42            # candlestick chart of pattern #42 (HTM
 backtestlab patterns stats --by pattern,timeframe,industry
 ```
 
+## Strategies
+
+A strategy is one file in `backtestlab/strategies/` (or `PLUGINS_DIR`): a Python class built
+on `backtestlab.sdk` (typed params with optimisation ranges, declared timeframes / indicators /
+patterns, `on_bar(ctx)`, built-in stop / target / ATR / trailing / time / indicator /
+end-of-day exits), or a YAML rule file using a safe expression language
+(`"EMA(50, close)[D1] > EMA(200, close)[D1]"`, never `eval`-ed). Signals are made on the
+underlying; an execution mapper trades the stock, its future, or an option chosen by rule, so
+any strategy runs on any segment unchanged. See [docs/strategies.md](docs/strategies.md).
+
+```bash
+backtestlab strategy list
+backtestlab strategy new my_strategy            # .py + test + run config (--rules for YAML)
+backtestlab strategy run rsi_ema_pullback RELIANCE --from 2023-01-01
+backtestlab strategy run sma_crossover NIFTY --execute option --strike ATM --expiry weekly
+```
+
 ## Market data (Kite Connect)
 
 One-time: create a Kite Connect app, put `KITE_API_KEY` / `KITE_API_SECRET` in `.env`, and set

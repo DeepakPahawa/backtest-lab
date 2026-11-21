@@ -111,7 +111,7 @@ def list_patterns(
             cls = registry.patterns.get(n)
             typer.echo(f"  {n:<{width}}  {cls.summary()}")
             if verbose:
-                for pname, default, kind_, desc in param_rows(cls):  # type: ignore[arg-type]
+                for pname, default, kind_, desc in param_rows(cls):
                     typer.echo(f"      {pname}={default}  {kind_}  {desc}")
         typer.echo("")
 

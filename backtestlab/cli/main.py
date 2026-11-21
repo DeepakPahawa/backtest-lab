@@ -12,6 +12,7 @@ from backtestlab.cli.data_cmds import data_app
 from backtestlab.cli.indicator_cmds import indicators_app
 from backtestlab.cli.kite_cmds import kite_app
 from backtestlab.cli.pattern_cmds import patterns_app
+from backtestlab.cli.strategy_cmds import strategy_app
 from backtestlab.cli.universe_cmds import universe_app
 from backtestlab.core import registry
 from backtestlab.log import configure_logging
@@ -25,6 +26,7 @@ app.add_typer(data_app, name="data")
 app.add_typer(universe_app, name="universe")
 app.add_typer(indicators_app, name="indicators")
 app.add_typer(patterns_app, name="patterns")
+app.add_typer(strategy_app, name="strategy")
 
 
 @app.callback()

@@ -18,27 +18,143 @@ Configurable plugins subclass :class:`Plugin` with a pydantic params model::
 from __future__ import annotations
 
 import inspect
+import math
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from bisect import bisect_right
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, ClassVar, Literal, Protocol, Self, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, Self, cast, runtime_checkable
 
+import annotated_types as at
 import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from backtestlab.core.bars import BarRow, BarView
-from backtestlab.core.enums import Exchange, OrderSide, PriceSource, Side, TradeOutcome
+from backtestlab.core.enums import (
+    Exchange,
+    OrderSide,
+    PriceSource,
+    Side,
+    SignalAction,
+    TradeOutcome,
+)
 from backtestlab.core.market import ISTDatetime
-from backtestlab.core.models import CostBreakdown, Fill, Instrument, Order, Signal, Trade
+from backtestlab.core.models import (
+    CostBreakdown,
+    Fill,
+    Instrument,
+    Order,
+    Position,
+    Signal,
+    Trade,
+)
 from backtestlab.core.timeframe import Timeframe
+
+if TYPE_CHECKING:
+    from backtestlab.core.exits import ExitRule
 
 
 class Params(BaseModel):
-    """Base for plugin parameter models: immutable, unknown keys rejected."""
+    """Base for plugin parameter models: immutable, unknown keys rejected.
+
+    Declare optimisable params with :func:`param` (a ``Field`` with a search range)::
+
+        class MyParams(Params):
+            fast: int = param(10, ge=2, le=50, step=2, description="Fast MA length")
+            kind: str = param("ema", choices=("sma", "ema"))
+
+        MyParams.search_space()  # {"fast": SearchDim(low=2, high=50, step=2), "kind": ...}
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+    @classmethod
+    def search_space(cls) -> dict[str, SearchDim]:
+        """The optimisation range of every param declared with a ``step`` or ``choices``."""
+        out: dict[str, SearchDim] = {}
+        for name, f in cls.model_fields.items():
+            extra = f.json_schema_extra
+            opt = extra.get("optimize") if isinstance(extra, dict) else None
+            if not isinstance(opt, dict):
+                continue
+            choices = opt.get("choices")
+            if isinstance(choices, list):
+                out[name] = SearchDim(name, choices=tuple(choices))
+                continue
+            low, high = opt.get("low"), opt.get("high")
+            for m in f.metadata:
+                if low is None and isinstance(m, at.Ge | at.Gt):
+                    low = cast(Any, m).ge if isinstance(m, at.Ge) else cast(Any, m).gt
+                if high is None and isinstance(m, at.Le | at.Lt):
+                    high = cast(Any, m).le if isinstance(m, at.Le) else cast(Any, m).lt
+            if low is None or high is None:
+                raise ValueError(f"Param {name!r} has a step but no range (give ge/le or low/high)")
+            out[name] = SearchDim(
+                name, low=cast(float, low), high=cast(float, high), step=cast(float, opt["step"])
+            )
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class SearchDim:
+    """One optimisation dimension: a numeric grid ``low..high`` by ``step``, or ``choices``."""
+
+    name: str
+    low: float | None = None
+    high: float | None = None
+    step: float | None = None
+    choices: tuple[Any, ...] = ()
+
+    def values(self) -> list[Any]:
+        if self.choices:
+            return list(self.choices)
+        assert self.low is not None
+        assert self.high is not None
+        assert self.step is not None
+        n = math.floor((self.high - self.low) / self.step + 1e-9)
+        integral = all(float(v).is_integer() for v in (self.low, self.step))
+        vals = [self.low + k * self.step for k in range(n + 1)]
+        return [int(v) for v in vals] if integral else [round(v, 10) for v in vals]
+
+
+def param(
+    default: Any,
+    *,
+    ge: float | None = None,
+    le: float | None = None,
+    gt: float | None = None,
+    lt: float | None = None,
+    step: float | None = None,
+    low: float | None = None,
+    high: float | None = None,
+    choices: Iterable[Any] | None = None,
+    description: str = "",
+) -> Any:
+    """A params field with validation bounds and an optional optimisation range.
+
+    ``ge`` / ``le`` / ``gt`` / ``lt`` validate. ``step`` (with ``low`` / ``high``, defaulting to
+    the bounds) or ``choices`` mark the param as optimisable (see :meth:`Params.search_space`).
+    """
+    opt: dict[str, Any] = {}
+    if choices is not None:
+        opt["choices"] = list(choices)
+    elif step is not None:
+        if step <= 0:
+            raise ValueError("step must be positive")
+        opt = {"step": step, "low": low, "high": high}
+        opt = {k: v for k, v in opt.items() if v is not None}
+    extra: dict[str, Any] = {"optimize": opt} if opt else {}
+    return Field(
+        default=default,
+        ge=ge,
+        le=le,
+        gt=gt,
+        lt=lt,
+        description=description or None,
+        json_schema_extra=extra or None,
+    )
 
 
 class NoParams(Params):
@@ -214,8 +330,97 @@ class IndicatorRequirement:
         return self.alias or self.name
 
 
+@dataclass(frozen=True, slots=True)
+class PatternRequirement:
+    """Pattern events a strategy wants, detected on ``timeframe`` (``None``: primary).
+
+    ``name`` is a detector name (``double_bottom``) or an event name a detector emits.
+    Events become visible through :meth:`StrategyContext.patterns` only once the bar that
+    confirms them has closed.
+    """
+
+    name: str
+    params: Mapping[str, Any] = field(default_factory=dict)
+    timeframe: Timeframe | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VisibleEvent:
+    """A pattern event with the primary bar index from which it is visible."""
+
+    visible_at: int
+    timeframe: Timeframe
+    source: str
+    """The requirement name that produced it."""
+    event: PatternEvent
+
+
+class PatternFeed:
+    """Every pattern event of a run, ordered by the primary bar at which it becomes visible."""
+
+    __slots__ = ("_events", "_keys")
+
+    def __init__(self, events: Iterable[VisibleEvent] = ()) -> None:
+        self._events = sorted(events, key=lambda e: (e.visible_at, e.event.timestamp))
+        self._keys = [e.visible_at for e in self._events]
+
+    def upto(self, i: int) -> list[VisibleEvent]:
+        """Events visible at primary bar ``i`` (confirmed at or before its close)."""
+        return self._events[: bisect_right(self._keys, i)]
+
+    def __len__(self) -> int:
+        return len(self._events)
+
+
 class TimeframeNotReadyError(LookupError):
     """A higher timeframe has no fully closed bar yet at the current primary bar."""
+
+
+@dataclass(frozen=True, slots=True)
+class FrameSet:
+    """Every timeframe's bars (with requested indicators) for ``Strategy.prepare_frames``.
+
+    :meth:`align` maps a higher-timeframe series onto the primary index using only the LAST
+    FULLY CLOSED bar (``bar_end`` <= the primary bar's ``bar_end``), so vectorised features
+    stay free of lookahead.
+    """
+
+    primary_timeframe: Timeframe
+    frames: Mapping[Timeframe, pd.DataFrame]
+
+    @property
+    def primary(self) -> pd.DataFrame:
+        return self.frames[self.primary_timeframe]
+
+    def __getitem__(self, timeframe: Timeframe) -> pd.DataFrame:
+        return self.frames[timeframe]
+
+    def align(
+        self, series: pd.Series, source: Timeframe, target: Timeframe | None = None
+    ) -> pd.Series:
+        """``series`` (indexed like ``source``'s frame) on ``target``'s index (default primary),
+        each target bar seeing the last ``source`` bar closed by its end (NaN before)."""
+        target = target or self.primary_timeframe
+        if source is target:
+            return series
+        if not source.is_higher_than(target):
+            raise ValueError(f"Cannot align {source.value} onto lower/equal {target.value}")
+        src_end = _bar_ends(self.frames[source], source)
+        dst = self.frames[target]
+        ptr = np.searchsorted(src_end, _bar_ends(dst, target), side="right") - 1
+        values = series.reindex(self.frames[source].index).to_numpy()
+        out = (
+            np.where(ptr >= 0, values[np.clip(ptr, 0, None)], np.nan)
+            if len(values)
+            else (np.full(len(ptr), np.nan))
+        )
+        return pd.Series(out, index=dst.index, name=series.name)
+
+
+def _bar_ends(frame: pd.DataFrame, tf: Timeframe) -> np.ndarray:
+    if "bar_end" not in frame.columns:
+        raise KeyError(f"{tf.value} frame has no bar_end column")
+    return cast(np.ndarray, pd.DatetimeIndex(frame["bar_end"]).as_unit("ns").asi8)
 
 
 @dataclass(slots=True)
@@ -242,6 +447,11 @@ class StrategyContext:
     until its first bar closes)."""
     state: dict[str, Any] = field(default_factory=dict)
     """Scratch space a strategy may use between bars."""
+    open_position: Position | None = None
+    """The open position on the signal series (entry, stop, target, bars held), if any."""
+    pattern_feed: PatternFeed | None = None
+    trades: list[Trade] = field(default_factory=list)
+    """Trades closed so far in this run."""
 
     @property
     def bar(self) -> BarView:
@@ -250,8 +460,106 @@ class StrategyContext:
         return self.view
 
     @property
+    def close(self) -> float:
+        """Close of the current primary bar."""
+        return self.bar.value("close")
+
+    @property
     def is_flat(self) -> bool:
         return self.position == 0
+
+    @property
+    def is_long(self) -> bool:
+        return self.position > 0
+
+    @property
+    def is_short(self) -> bool:
+        return self.position < 0
+
+    def history(self, n: int, timeframe: Timeframe | None = None) -> pd.DataFrame:
+        """The last ``n`` closed bars of ``timeframe`` (fewer near the start), oldest first."""
+        if n < 1:
+            raise ValueError("history needs n >= 1")
+        view = self.data(timeframe)
+        return view.frame.iloc[-n:]
+
+    def patterns(
+        self,
+        name: str | None = None,
+        *,
+        timeframe: Timeframe | None = None,
+        within: int | None = None,
+        direction: Side | None = None,
+    ) -> list[PatternEvent]:
+        """Pattern events confirmed so far (oldest first), optionally filtered by event or
+        requirement ``name``, ``timeframe``, ``direction`` and how many primary bars ago they
+        became visible (``within=0``: confirmed on this bar)."""
+        if self.pattern_feed is None:
+            return []
+        i = self.bar.i
+        out: list[PatternEvent] = []
+        for ve in self.pattern_feed.upto(i):
+            if name is not None and name not in (ve.event.pattern, ve.source):
+                continue
+            if timeframe is not None and ve.timeframe is not timeframe:
+                continue
+            if direction is not None and ve.event.direction is not direction:
+                continue
+            if within is not None and i - ve.visible_at > within:
+                continue
+            out.append(ve.event)
+        return out
+
+    def last_pattern(
+        self,
+        name: str | None = None,
+        *,
+        timeframe: Timeframe | None = None,
+        within: int | None = None,
+        direction: Side | None = None,
+    ) -> PatternEvent | None:
+        found = self.patterns(name, timeframe=timeframe, within=within, direction=direction)
+        return found[-1] if found else None
+
+    # ------------------------------------------------------------------ signal helpers
+
+    def _signal(self, action: SignalAction, reason: str, **kw: Any) -> Signal:
+        return Signal(
+            timestamp=self.bar.timestamp,
+            instrument=self.instrument.key,
+            action=action,
+            reason=reason,
+            **kw,
+        )
+
+    def enter_long(
+        self,
+        reason: str = "",
+        *,
+        stop_loss: float | None = None,
+        target: float | None = None,
+        **metadata: JsonValue,
+    ) -> Signal:
+        """A long entry at this bar's close (filled on a later bar)."""
+        return self._signal(
+            SignalAction.ENTER_LONG, reason, stop_loss=stop_loss, target=target, metadata=metadata
+        )
+
+    def enter_short(
+        self,
+        reason: str = "",
+        *,
+        stop_loss: float | None = None,
+        target: float | None = None,
+        **metadata: JsonValue,
+    ) -> Signal:
+        return self._signal(
+            SignalAction.ENTER_SHORT, reason, stop_loss=stop_loss, target=target, metadata=metadata
+        )
+
+    def exit(self, reason: str = "", **metadata: JsonValue) -> Signal:
+        """Close the open position (filled on a later bar)."""
+        return self._signal(SignalAction.EXIT, reason, metadata=metadata)
 
     def data(self, timeframe: Timeframe | None = None) -> BarView:
         """Bars of ``timeframe`` up to the last closed one (the current bar for the primary).
@@ -294,15 +602,27 @@ class StrategyContext:
 
 
 class Strategy[P: Params](Plugin[P]):
-    """A trading strategy. One file per strategy in ``backtestlab/strategies/``.
+    """A trading strategy. One file per strategy in ``backtestlab/strategies/`` (or a YAML
+    rule file there; see ``docs/strategies.md``).
 
     Lifecycle per instrument:
 
-    1. ``prepare(bars)`` once: add vectorised, causal feature columns.
+    1. ``prepare_frames(frames)`` once (default: ``prepare(frames.primary)``): add
+       vectorised, causal feature columns to the primary bars.
     2. ``on_init(ctx)`` once, before the first bar.
     3. ``on_bar(ctx)`` at the close of each bar after warm-up. A signal emitted on bar t is
-       filled by the fill model on bar t+1 or later.
+       filled on bar t+1 or later.
+    4. ``on_trade_closed(ctx, trade)`` after each round trip closes.
+
+    Signals are generated on the *signal series* (the instrument the strategy runs on); an
+    execution mapper decides what is actually traded (the same stock, its future, or an
+    option), so a strategy never names a contract. ``exits()`` declares built-in exit rules
+    (stops, targets, trailing, time, indicator and end-of-day exits) the engine applies.
     """
+
+    default_execution: ClassVar[str | Mapping[str, Any]] = "same"
+    """What to trade for this strategy's signals unless the run overrides it: ``"same"``,
+    ``"future"``, ``"option"`` or a mapping like ``{"type": "option", "strike": "ATM"}``."""
 
     def primary_timeframe(self) -> Timeframe | None:
         """The timeframe ``on_bar`` runs on; ``None`` means the run config's timeframe."""
@@ -319,9 +639,22 @@ class Strategy[P: Params](Plugin[P]):
         """Indicators the engine computes and joins onto the bars before ``prepare``."""
         return ()
 
+    def required_patterns(self) -> tuple[PatternRequirement, ...]:
+        """Pattern detectors the engine runs up front; read events with ``ctx.patterns()``."""
+        return ()
+
+    def exits(self) -> tuple[ExitRule, ...]:
+        """Built-in exit rules applied to every position (see ``backtestlab.core.exits``)."""
+        return ()
+
     def prepare(self, bars: pd.DataFrame) -> pd.DataFrame:
         """Return ``bars`` with added feature columns. Features must be causal."""
         return bars
+
+    def prepare_frames(self, frames: FrameSet) -> pd.DataFrame:
+        """Like :meth:`prepare` but sees every timeframe; return the primary bars with added
+        columns (use ``frames.align`` for higher-timeframe features)."""
+        return self.prepare(frames.primary)
 
     def on_init(self, ctx: StrategyContext) -> None:
         """Called once per instrument before the first bar."""
@@ -329,6 +662,9 @@ class Strategy[P: Params](Plugin[P]):
     @abstractmethod
     def on_bar(self, ctx: StrategyContext) -> Sequence[Signal]:
         """Decide at the close of ``ctx.bar``."""
+
+    def on_trade_closed(self, ctx: StrategyContext, trade: Trade) -> None:
+        """Called after a position closes (``trade`` is the finished round trip)."""
 
     def warmup_bars(self) -> int:
         """Bars to skip before ``on_bar`` is first called."""

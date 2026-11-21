@@ -97,6 +97,23 @@ class Registry[T]:
         self.entry_point_group = f"backtestlab.{kind}"
         self._items: dict[str, type[T]] = {}
         self._discovered = False
+        self.file_loaders: dict[str, Callable[[Path], None]] = {}
+        """Non-Python plugin files by suffix (``.yaml`` rule strategies): each matching file in
+        the built-in package dirs and plugin dirs is passed to its loader on discovery."""
+        self._sources: dict[str, Path] = {}
+
+    def add_file_loader(self, suffixes: tuple[str, ...], loader: Callable[[Path], None]) -> None:
+        for suffix in suffixes:
+            self.file_loaders[suffix.lower()] = loader
+
+    def source_file(self, name: str) -> Path | None:
+        """The file a plugin was loaded from (its module file, or a YAML file)."""
+        cls = self.get(name)
+        if name in self._sources:
+            return self._sources[name]
+        mod = sys.modules.get(cls.__module__)
+        path = getattr(mod, "__file__", None)
+        return Path(path) if path else None
 
     @property
     def label(self) -> str:
@@ -132,12 +149,33 @@ class Registry[T]:
         cast(Any, cls).name = name
         self._items[name] = cls
 
+    def add_from_file(self, name: str, cls: type[T], path: Path) -> None:
+        """Register ``cls`` built from a non-Python file (re-loading the same file replaces it;
+        another file using the same name is a duplicate)."""
+        path = path.resolve()
+        prev = self._sources.get(name)
+        if prev is not None and prev != path:
+            raise DuplicatePluginError(
+                f"{self.label} {name!r} is already defined in {prev}; cannot define it again "
+                f"in {path}"
+            )
+        if prev is None and name in self._items:
+            raise DuplicatePluginError(
+                f"{self.label} {name!r} is already registered by {_qualname(self._items[name])}; "
+                f"cannot define it again in {path}"
+            )
+        self._items.pop(name, None)
+        self.add(name, cls)
+        self._sources[name] = path
+
     def unregister(self, name: str) -> None:
         self._items.pop(name, None)
+        self._sources.pop(name, None)
 
     def clear(self) -> None:
         """Forget all plugins and force re-discovery on next lookup (for tests)."""
         self._items.clear()
+        self._sources.clear()
         self._discovered = False
 
     # ---------------------------------------------------------------- discovery
@@ -147,8 +185,14 @@ class Registry[T]:
         if self._discovered and not force:
             return
         for pkg_name in self.packages:
-            _import_package_tree(pkg_name)
+            pkg = _import_package_tree(pkg_name)
+            if self.file_loaders:
+                for d in getattr(pkg, "__path__", []):
+                    self._load_files(Path(d))
         load_plugin_dirs()
+        if self.file_loaders:
+            for d in _plugin_dirs:
+                self._load_files(d)
         for ep in entry_points(group=self.entry_point_group):
             try:
                 obj = ep.load()
@@ -160,6 +204,20 @@ class Registry[T]:
             if isinstance(obj, type) and ep.name not in self._items:
                 self.add(ep.name, cast(type[T], obj))
         self._discovered = True
+
+    def _load_files(self, directory: Path) -> None:
+        for entry in sorted(directory.iterdir()):
+            if entry.name.startswith(("_", ".")) or not entry.is_file():
+                continue
+            loader = self.file_loaders.get(entry.suffix.lower())
+            if loader is None:
+                continue
+            try:
+                loader(entry)
+            except RegistryError:
+                raise
+            except Exception as exc:
+                raise PluginLoadError(f"Plugin file {entry} failed to load: {exc}") from exc
 
     # ---------------------------------------------------------------- lookup
 
@@ -231,11 +289,12 @@ def _import(module_name: str) -> ModuleType:
         raise PluginLoadError(f"Plugin module {module_name!r} failed to import: {exc}") from exc
 
 
-def _import_package_tree(pkg_name: str) -> None:
+def _import_package_tree(pkg_name: str) -> ModuleType:
     pkg = _import(pkg_name)
     for mod in pkgutil.walk_packages(getattr(pkg, "__path__", []), prefix=f"{pkg_name}."):
         if not any(part.startswith("_") for part in mod.name.split(".")):
             _import(mod.name)
+    return pkg
 
 
 # --------------------------------------------------------------------------- plugin dirs

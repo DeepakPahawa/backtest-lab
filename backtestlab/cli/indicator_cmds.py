@@ -13,7 +13,7 @@ from pydantic.fields import FieldInfo
 from backtestlab.cli.common import fail, handle_errors
 from backtestlab.cli.data_cmds import _ctx, _exchange, _timeframe
 from backtestlab.core import registry
-from backtestlab.core.interfaces import Indicator
+from backtestlab.core.interfaces import Plugin
 
 indicators_app = typer.Typer(help="List and compute indicators.", no_args_is_help=True)
 
@@ -45,7 +45,7 @@ def _default(value: Any) -> str:
     return str(getattr(value, "value", value))
 
 
-def param_rows(cls: type[Indicator[Any]]) -> list[tuple[str, str, str, str]]:
+def param_rows(cls: type[Plugin[Any]]) -> list[tuple[str, str, str, str]]:
     """(name, default, type/choices, description) for each param."""
     return [
         (name, _default(f.default), _choices(f), f.description or "")

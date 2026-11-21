@@ -119,7 +119,9 @@ class RunStatus(StrEnum):
 class ExitReason(StrEnum):
     SIGNAL = "SIGNAL"
     STOP_LOSS = "STOP_LOSS"
+    TRAILING_STOP = "TRAILING_STOP"
     TAKE_PROFIT = "TAKE_PROFIT"
+    TIME_EXIT = "TIME_EXIT"
     END_OF_DAY = "END_OF_DAY"
     END_OF_DATA = "END_OF_DATA"
     EXPIRY = "EXPIRY"

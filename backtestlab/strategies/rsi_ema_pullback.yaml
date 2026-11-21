@@ -1,0 +1,20 @@
+# A declarative rule strategy: no Python. Every *.yaml file in this folder (or PLUGINS_DIR)
+# is discovered like a .py strategy. Expressions use a safe parser (never eval); see
+# docs/strategies.md for the functions, [D1] timeframe suffix and [n] bars-ago syntax.
+name: rsi_ema_pullback
+description: 4H RSI recovering from oversold while the daily 50 EMA is above the 200 EMA.
+timeframe: H4
+confirm_timeframes: [D1]
+params:
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  oversold: {default: 30, min: 15, max: 45, step: 5, description: RSI level to cross up}
+  fast: {default: 50, min: 10, max: 100, step: 10}
+  slow: {default: 200, min: 100, max: 300, step: 50}
+entry_long:
+  all:
+    - "EMA(fast, close)[D1] > EMA(slow, close)[D1]"
+    - "crossover(RSI(rsi_len, close), oversold)"
+exit:
+  stop_loss: { atr: 2.0 }
+  target:   { rr: 2.0 }
+  time_exit_bars: 20
