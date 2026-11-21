@@ -6,7 +6,7 @@ A strategy runs on a *primary* timeframe and may confirm on higher ones::
         def primary_timeframe(self):  return Timeframe.H1
         def required_timeframes(self): return (Timeframe.H4, Timeframe.D1, Timeframe.W1)
         def required_indicators(self):
-            return (IndicatorRequirement("rsi", {"period": 14}, timeframe=Timeframe.H4),)
+            return (IndicatorRequirement("rsi", {"length": 14}, timeframe=Timeframe.H4),)
 
         def on_bar(self, ctx):
             h4_rsi = ctx.indicator("rsi", Timeframe.H4)    # last CLOSED 4H bar's RSI
@@ -34,6 +34,7 @@ from backtestlab.core.interfaces import IndicatorRequirement, Strategy, Strategy
 from backtestlab.core.models import Instrument
 from backtestlab.core.registry import get_indicator
 from backtestlab.core.timeframe import Timeframe
+from backtestlab.indicators.cache import IndicatorCache
 
 RESERVED_COLUMNS = frozenset(
     {"open", "high", "low", "close", "volume", "oi", "bar_start", "bar_end"}
@@ -87,14 +88,17 @@ def _ends(frame: pd.DataFrame, tf: Timeframe) -> np.ndarray:
 
 
 def compute_indicators(
-    frame: pd.DataFrame, requirements: Sequence[IndicatorRequirement]
+    frame: pd.DataFrame,
+    requirements: Sequence[IndicatorRequirement],
+    cache: IndicatorCache | None = None,
 ) -> pd.DataFrame:
     """``frame`` with each requirement's output joined as column ``req.column`` (a frame
-    output becomes ``{column}_{sub}``)."""
+    output becomes ``{column}_{sub}``). With ``cache``, outputs are reused across calls for
+    the same (symbol, timeframe, indicator, params) when the bars are unchanged."""
     out = frame.copy()
     for req in requirements:
         ind = get_indicator(req.name).from_config(req.params)
-        values = ind.compute(frame)
+        values = ind.compute(frame) if cache is None else cache.compute(ind, frame)
         if isinstance(values, pd.DataFrame):
             cols = {c: f"{req.column}_{c}" for c in values.columns}
             values = values.rename(columns=cols)
@@ -132,6 +136,7 @@ class MultiTimeframeFeed:
         plan: TimeframePlan,
         frames: Mapping[Timeframe, pd.DataFrame],
         indicators: Sequence[IndicatorRequirement] = (),
+        cache: IndicatorCache | None = None,
     ) -> None:
         missing = [tf.value for tf in plan.all if tf not in frames]
         if missing:
@@ -146,7 +151,7 @@ class MultiTimeframeFeed:
                 )
             by_tf[tf].append(req)
         self.frames: dict[Timeframe, pd.DataFrame] = {
-            tf: compute_indicators(frames[tf], by_tf[tf]) for tf in plan.all
+            tf: compute_indicators(frames[tf], by_tf[tf], cache) for tf in plan.all
         }
         primary_end = _ends(self.frames[plan.primary], plan.primary)
         self.pointers: dict[Timeframe, np.ndarray] = {
@@ -163,13 +168,14 @@ class MultiTimeframeFeed:
         start: datetime | None = None,
         end: datetime | None = None,
         indicators: Sequence[IndicatorRequirement] = (),
+        cache: IndicatorCache | None = None,
     ) -> MultiTimeframeFeed:
         """Primary bars in ``[start, end]``; higher timeframes from all history up to ``end``
         (for indicator warm-up; bars still open at ``end`` are never visible)."""
         frames = {plan.primary: loader.load(instrument, plan.primary, start, end)}
         for tf in plan.confirm:
             frames[tf] = loader.load(instrument, tf, None, end)
-        return cls(plan, frames, indicators)
+        return cls(plan, frames, indicators, cache)
 
     @property
     def primary(self) -> pd.DataFrame:

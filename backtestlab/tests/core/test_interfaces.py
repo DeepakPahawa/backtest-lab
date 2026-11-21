@@ -66,7 +66,7 @@ class Crossy(Strategy[NoParams]):
         return (Timeframe.D1,)
 
     def required_indicators(self) -> tuple[IndicatorRequirement, ...]:
-        return (IndicatorRequirement("sma", {"period": 20}, alias="sma20"),)
+        return (IndicatorRequirement("sma", {"length": 20}, alias="sma20"),)
 
     def on_init(self, ctx: StrategyContext) -> None:
         ctx.state["inits"] = ctx.state.get("inits", 0) + 1

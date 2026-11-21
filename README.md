@@ -56,6 +56,17 @@ Plugins are discovered automatically from:
 Files starting with `_` are skipped. `backtestlab plugins show <kind> <name>` prints a
 plugin's params JSON Schema, which the API/UI uses to render config forms.
 
+## Indicators
+
+`sma`, `ema`, `rsi`, `vwap` (session intraday, anchored on 1D+) and `atr`, plus crossover /
+slope helpers and a cache. See [docs/indicators.md](docs/indicators.md), including how to add
+one in ~20 lines.
+
+```bash
+backtestlab indicators list
+backtestlab indicators compute RELIANCE H4 RSI --length 14 --source hlc3
+```
+
 ## Market data (Kite Connect)
 
 One-time: create a Kite Connect app, put `KITE_API_KEY` / `KITE_API_SECRET` in `.env`, and set

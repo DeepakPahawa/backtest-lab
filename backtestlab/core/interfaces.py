@@ -48,7 +48,7 @@ class NoParams(Params):
 class SourcedParams(Params):
     """Params for anything computed on a selectable price source."""
 
-    source: PriceSource = PriceSource.CLOSE
+    source: PriceSource = Field(default=PriceSource.CLOSE, description="Price to compute on")
 
 
 class Plugin[P: Params](ABC):  # noqa: B024 - abstract via subclasses
@@ -87,14 +87,19 @@ class Plugin[P: Params](ABC):  # noqa: B024 - abstract via subclasses
 
 
 class Indicator[P: Params](Plugin[P]):
-    """Vectorised, causal indicator: output at bar t uses only bars <= t."""
+    """Vectorised, causal indicator: output at bar t uses only bars <= t.
+
+    ``compute`` returns a Series named after the indicator, or a DataFrame for multi-output
+    indicators (e.g. VWAP with bands). See ``docs/indicators.md`` for how to add one.
+    """
 
     @abstractmethod
     def compute(self, bars: pd.DataFrame) -> pd.Series | pd.DataFrame:
         """Return values aligned to ``bars.index``; NaN during warm-up."""
 
+    @property
     def warmup_bars(self) -> int:
-        """Bars needed before the output is valid."""
+        """Bars needed before the output is valid (the first ``warmup_bars`` values are NaN)."""
         return 0
 
 

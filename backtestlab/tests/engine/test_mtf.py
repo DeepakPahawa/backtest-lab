@@ -39,9 +39,9 @@ CAL = load_calendar()
 CFG = TimeframeConfig()
 START, END = date(2023, 6, 1), date(2024, 6, 28)
 RSI_REQS = (
-    IndicatorRequirement("rsi", {"period": 14}, timeframe=H4),
-    IndicatorRequirement("rsi", {"period": 14}, timeframe=D1),
-    IndicatorRequirement("rsi", {"period": 14}, timeframe=W1),
+    IndicatorRequirement("rsi", {"length": 14}, timeframe=H4),
+    IndicatorRequirement("rsi", {"length": 14}, timeframe=D1),
+    IndicatorRequirement("rsi", {"length": 14}, timeframe=W1),
 )
 
 
@@ -90,7 +90,7 @@ def loc(frame: pd.DataFrame, stamp: pd.Timestamp) -> int:
 
 
 def rsi_of(frame: pd.DataFrame) -> pd.Series:
-    return RSI(RsiParams(period=14)).compute(frame)
+    return RSI(RsiParams(length=14)).compute(frame)
 
 
 def at(feed: MultiTimeframeFeed, stamp: str) -> StrategyContext:
@@ -274,7 +274,7 @@ def test_unrequested_timeframe_is_an_error(feed: MultiTimeframeFeed) -> None:
 
 def test_primary_data_and_indicator(store: ParquetStore) -> None:
     plan = TimeframePlan(H1, (H4,))
-    reqs = (IndicatorRequirement("rsi", {"period": 14}, alias="rsi14"),)
+    reqs = (IndicatorRequirement("rsi", {"length": 14}, alias="rsi14"),)
     f = MultiTimeframeFeed.load(SeriesLoader(store, CAL, CFG), RELIANCE, plan, indicators=reqs)
     ctx = f.context(RELIANCE, 100)
     assert ctx.data() is ctx.bar
