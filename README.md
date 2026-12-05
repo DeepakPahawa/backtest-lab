@@ -22,6 +22,7 @@ uv run backtestlab plugins list
 | `indicators/`, `patterns/`, `strategies/` | Plugins, auto-discovered by the registry |
 | `engine/` | Backtest loop, broker sim, cost models, sizing |
 | `results/` | Persistence, metrics, success-rate analytics |
+| `experiments/` | Batch experiments: job queue, optimisation, walk-forward, Monte Carlo, overfit flags |
 | `api/`, `cli/`, `dashboard/` | FastAPI, Typer, Streamlit |
 
 ## Plugins
@@ -197,6 +198,22 @@ portfolio mode with shared capital and parallel isolated runs. See
 
 ```bash
 backtestlab backtest run rsi_mean_reversion TCS --from 2020-01-01 --explain 3 --csv tcs.csv
+```
+
+## Experiments & robustness
+
+`backtestlab experiment run spec.yaml` runs strategies x universes x timeframes x a parameter
+grid (e.g. every strategy on every NIFTY sectoral index's constituents on 1H, 4H, 1D, 1W, 1M),
+optimises in-sample (grid / random / optional Optuna), tests out-of-sample, walks forward,
+Monte Carlo shuffles trades for a drawdown distribution, and draws parameter-stability
+heatmaps. The leaderboard shows IS next to OOS, ranked by OOS, with low-sample and overfit
+warnings. A resumable queue skips jobs whose config hash already exists. See
+[docs/experiments.md](docs/experiments.md).
+
+```bash
+backtestlab experiment run docs/examples/sectoral_sweep.yaml -j 4
+backtestlab experiment leaderboard sectoral-sweep --hide OVERFIT --explain 5
+backtestlab experiment show sectoral-sweep 1       # walk-forward, Monte Carlo, heatmap
 ```
 
 ## Results & success rates

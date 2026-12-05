@@ -34,6 +34,7 @@ the database; `backtestlab results db` prints the URL and revision.
 | `trades` | run, instrument (the traded contract), symbol (the signal series), industry, sector, segment, timeframe, side, product, entry / exit time and price, quantity, gross / net P&L, costs (charges + slippage, and the full breakdown), return %, initial risk, R multiple, MAE, MFE, bars held, exit reason, outcome, pattern, signal metadata |
 | `run_metrics` | (run, scope, scope key, metric) -> value; scope is `overall`, `symbol`, `industry`, `sector`, `segment`, `timeframe` or `year` |
 | `equity_curve` | (run, timestamp) -> equity, drawdown |
+| `experiments`, `experiment_jobs` | batch experiments and their job queue / results (see [experiments.md](experiments.md)) |
 | `pattern_events`, `pattern_outcomes` | detected patterns and their forward outcome per horizon, copied from the pattern store with `backtestlab results sync-patterns` |
 
 Timestamps are stored in UTC and returned in IST. Industry / sector come from the sector map

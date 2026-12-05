@@ -24,6 +24,9 @@ dependencies = [
     "uvicorn>=0.54.0",
 ]
 
+[project.optional-dependencies]
+optuna = ["optuna>=4.0"]
+
 [project.scripts]
 backtestlab = "backtestlab.cli.main:app"
 
@@ -73,5 +76,5 @@ testpaths = ["backtestlab/tests"]
 addopts = "-q --strict-markers"
 
 [[tool.mypy.overrides]]
-module = ["kiteconnect", "pyarrow", "pyarrow.*", "plotly", "plotly.*"]
+module = ["kiteconnect", "optuna", "optuna.*", "pyarrow", "pyarrow.*", "plotly", "plotly.*"]
 ignore_missing_imports = true

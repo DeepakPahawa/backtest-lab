@@ -1,0 +1,42 @@
+# Every registered strategy on the constituents of every NIFTY sectoral index, on all five
+# backtest timeframes. Run: backtestlab experiment run docs/examples/sectoral_sweep.yaml -j 4
+experiment:
+  name: sectoral-sweep
+  start: 2019-01-01
+  end: 2024-12-31
+
+  strategies:
+    - name: sma_crossover
+      grid: { fast: [10, 20, 30], slow: { low: 40, high: 120, step: 20 }, ma: [sma, ema] }
+      constraints: ["fast < slow"]
+    - name: rsi_mean_reversion
+      grid:
+        length: [7, 10, 14]
+        oversold: { low: 20, high: 35, step: 5 }
+        exit_level: [50, 60, 70]
+    - "*"                      # every other strategy with its defaults
+
+  universes:
+    - { each: sectoral_indices }          # BANK, IT, PHARMA, AUTO, FMCG, METAL, ...
+
+  timeframes: [1H, 4H, 1D, 1W, 1M]        # 1H/4H/1D/1W/1M are the backtest timeframes
+
+  search:                                  # optimise on the in-sample window only
+    method: grid                           # grid | random | optuna
+    objective: expectancy                  # expectancy | expectancy_r | profit_factor | success_rate | net_pnl
+    min_trades: 30                         # a param set needs this many IS trades to be picked
+  split: { oos_fraction: 0.3 }             # last 30% of the period is out-of-sample
+  walk_forward: { in_sample_months: 24, out_of_sample_months: 6 }
+  monte_carlo: { runs: 1000, trades: oos }
+  thresholds:
+    min_oos_trades: 30
+    max_success_drop_pts: 15               # OOS success rate this far under IS = overfit
+    min_wfa_efficiency: 0.5
+    min_neighbour_ratio: 0.5
+    mc_dd_p95_limit_pct: 40
+
+  engine:                                  # same keys as `backtest run --config` `engine:`
+    initial_capital: 1000000
+    cost_model: zerodha
+    slippage_model: pct
+    slippage_params: { pct: 0.05 }

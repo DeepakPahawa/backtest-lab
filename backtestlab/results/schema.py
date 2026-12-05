@@ -9,7 +9,9 @@ Tables:
 * ``run_metrics``      - one value per (run, scope, scope key, metric);
 * ``equity_curve``     - the run's equity and drawdown per bar;
 * ``pattern_events`` / ``pattern_outcomes`` - pattern detections and their forward outcomes,
-  mirrored from the Phase 6 pattern store (``backtestlab results sync-patterns``).
+  mirrored from the Phase 6 pattern store (``backtestlab results sync-patterns``);
+* ``experiments`` / ``experiment_jobs`` - batch experiment matrices and their job queue
+  (``backtestlab experiment ...``).
 """
 
 from __future__ import annotations
@@ -225,3 +227,52 @@ class PatternOutcomeRow(Base):
     mae_pct: Mapped[float | None] = mapped_column(Float)
 
     event_row: Mapped[PatternEventRow] = relationship(back_populates="outcomes")
+
+
+class ExperimentRow(Base):
+    __tablename__ = "experiments"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    spec_hash: Mapped[str] = mapped_column(String(64), index=True)
+    spec: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    """The validated experiment spec, as run."""
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    """``RUNNING`` / ``INTERRUPTED`` / ``COMPLETED`` / ``FAILED``."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    git_commit: Mapped[str] = mapped_column(String(64), default="")
+
+    jobs: Mapped[list[ExperimentJobRow]] = relationship(
+        back_populates="experiment", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ExperimentJobRow(Base):
+    """One cell of the matrix: strategy x universe x timeframe (with its whole param search)."""
+
+    __tablename__ = "experiment_jobs"
+    __table_args__ = (UniqueConstraint("experiment_id", "job_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(
+        ForeignKey("experiments.id", ondelete="CASCADE"), index=True
+    )
+    job_key: Mapped[str] = mapped_column(String(300))
+    strategy: Mapped[str] = mapped_column(String(200))
+    universe: Mapped[str] = mapped_column(String(200))
+    timeframe: Mapped[str] = mapped_column(String(10))
+    config_hash: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    """``PENDING`` / ``RUNNING`` / ``DONE`` / ``CACHED`` / ``FAILED`` / ``NO_DATA`` /
+    ``SKIPPED``."""
+    reason: Mapped[str] = mapped_column(Text, default="")
+    result: Mapped[dict[str, Any] | None] = mapped_column()
+    error: Mapped[str | None] = mapped_column(Text)
+    cached_from: Mapped[int | None] = mapped_column(Integer)
+    """For ``CACHED``: the job whose result was reused."""
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_s: Mapped[float | None] = mapped_column(Float)
+
+    experiment: Mapped[ExperimentRow] = relationship(back_populates="jobs")
