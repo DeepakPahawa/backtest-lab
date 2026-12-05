@@ -3,7 +3,9 @@ revision the first time a database is opened, so there is no separate setup step
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,11 +32,27 @@ def alembic_config() -> Config:
     return cfg
 
 
+def _scrub(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _scrub(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_scrub(v) for v in value]
+    return value
+
+
+def json_dumps(value: Any) -> str:
+    """JSON for JSON columns: NaN / infinity become ``null``. Python's json writes ``NaN``,
+    which SQLite stores but PostgreSQL's JSON type rejects, so both databases get valid JSON."""
+    return json.dumps(_scrub(value), default=str, allow_nan=False)
+
+
 def make_engine(url: str) -> Engine:
     """SQLAlchemy engine; for SQLite, creates the parent folder and enforces foreign keys."""
     if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
         Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url)
+    engine = create_engine(url, json_serializer=json_dumps)
     if engine.dialect.name == "sqlite":
 
         @event.listens_for(engine, "connect")

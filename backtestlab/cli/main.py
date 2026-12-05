@@ -13,8 +13,12 @@ from backtestlab.cli.data_cmds import data_app
 from backtestlab.cli.experiment_cmds import experiment_app
 from backtestlab.cli.indicator_cmds import indicators_app
 from backtestlab.cli.kite_cmds import kite_app
+from backtestlab.cli.live_cmds import live_app
 from backtestlab.cli.pattern_cmds import patterns_app
 from backtestlab.cli.results_cmds import results_app
+from backtestlab.cli.sample_cmds import sample_app
+from backtestlab.cli.schedule_cmds import schedule_app
+from backtestlab.cli.serve_cmds import api_app, dashboard_app
 from backtestlab.cli.strategy_cmds import strategy_app
 from backtestlab.cli.universe_cmds import universe_app
 from backtestlab.core import registry
@@ -33,6 +37,11 @@ app.add_typer(strategy_app, name="strategy")
 app.add_typer(backtest_app, name="backtest")
 app.add_typer(results_app, name="results")
 app.add_typer(experiment_app, name="experiment")
+app.add_typer(schedule_app, name="schedule")
+app.add_typer(live_app, name="live")
+app.add_typer(sample_app, name="sample")
+app.add_typer(api_app, name="api")
+app.add_typer(dashboard_app, name="dashboard")
 
 
 @app.callback()

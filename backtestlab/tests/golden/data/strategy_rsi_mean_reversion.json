@@ -1,0 +1,59 @@
+{
+ "bars": 537,
+ "equity_tail": [
+  1068091.34,
+  1068091.34,
+  1068091.34,
+  1068091.34,
+  1068091.34
+ ],
+ "params": {
+  "atr_stop": 2.0,
+  "exit_level": 55.0,
+  "length": 14,
+  "max_bars": 15,
+  "oversold": 30.0,
+  "trend_length": 200
+ },
+ "strategy": "rsi_mean_reversion",
+ "summary": {
+  "bars": 537,
+  "charges": 2312.96,
+  "engine": "fill next_open, costs zerodha, slippage none, sizer default, intrabar stop_first",
+  "execution": "same instrument",
+  "exit_reasons": {
+   "SIGNAL": 1
+  },
+  "final_equity": 1068091.34,
+  "gross_pnl": 70404.3,
+  "initial_capital": 1000000.0,
+  "max_drawdown_pct": -1.599,
+  "mode": "single",
+  "net_pnl": 68091.34,
+  "profit_factor": null,
+  "return_pct": 6.809,
+  "signals": 1,
+  "slippage": 0.0,
+  "strategy": "rsi_mean_reversion",
+  "symbols": 1,
+  "timeframe": "1D",
+  "trades": 1,
+  "win_rate_pct": 100.0,
+  "wins": 1
+ },
+ "timeframe": "1D",
+ "trades": [
+  {
+   "bars_held": 4,
+   "costs": 2312.96,
+   "entry_price": 1214.41,
+   "entry_time": "2022-11-09T00:00:00+05:30",
+   "exit_price": 1300.06,
+   "exit_reason": "SIGNAL",
+   "exit_time": "2022-11-15T00:00:00+05:30",
+   "net_pnl": 68091.34,
+   "qty": 822,
+   "side": "LONG"
+  }
+ ]
+}

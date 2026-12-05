@@ -97,14 +97,41 @@ class KiteSession:
 
 
 class SessionCache:
-    """The cached session file (JSON, mode 0600)."""
+    """The cached session file (JSON, mode 0600). With ``key`` (a Fernet key, from
+    ``SESSION_ENCRYPTION_KEY``) the file is encrypted at rest; a plain file left from before
+    the key was set is still read once, and re-written encrypted on the next login."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, key: str | None = None) -> None:
         self.path = path
+        self._fernet: Any = None
+        if key:
+            from cryptography.fernet import Fernet
+
+            try:
+                self._fernet = Fernet(key.encode())
+            except ValueError as exc:
+                raise KiteAuthError(
+                    "SESSION_ENCRYPTION_KEY is not a valid Fernet key "
+                    "(generate one with `backtestlab live gen-key`)"
+                ) from exc
+
+    def __repr__(self) -> str:
+        return f"SessionCache({str(self.path)!r}, encrypted={self._fernet is not None})"
+
+    def _decode(self, raw: bytes) -> dict[str, Any]:
+        if self._fernet is not None and not raw.lstrip().startswith(b"{"):
+            from cryptography.fernet import InvalidToken
+
+            try:
+                raw = self._fernet.decrypt(raw)
+            except InvalidToken:
+                raise ValueError("cannot decrypt the session file (wrong key?)") from None
+        data: dict[str, Any] = json.loads(raw)
+        return data
 
     def load(self) -> KiteSession | None:
         try:
-            return KiteSession.from_json(json.loads(self.path.read_text()))
+            return KiteSession.from_json(self._decode(self.path.read_bytes()))
         except FileNotFoundError:
             return None
         except (ValueError, KeyError, TypeError):
@@ -114,9 +141,12 @@ class SessionCache:
     def save(self, session: KiteSession) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
+        payload = json.dumps(session.to_json()).encode()
+        if self._fernet is not None:
+            payload = self._fernet.encrypt(payload)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            json.dump(session.to_json(), fh)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
         os.replace(tmp, self.path)
         os.chmod(self.path, 0o600)
 
@@ -163,7 +193,12 @@ class KiteAuth:
         return cls(
             key,
             secret,
-            SessionCache(settings.kite_session_file),
+            SessionCache(
+                settings.kite_session_file,
+                settings.session_encryption_key.get_secret_value()
+                if settings.session_encryption_key
+                else None,
+            ),
             access_token_override=override,
             **kwargs,
         )
@@ -234,23 +269,31 @@ def new_state() -> str:
     return secrets.token_urlsafe(16)
 
 
-def parse_request_token(text: str, expected_state: str | None = None) -> str:
-    """A request token from a raw token or the full redirect URL pasted by the user."""
+def parse_request_token(
+    text: str, expected_state: str | None = None, *, require_state: bool = False
+) -> str:
+    """A request token from a raw token or the full redirect URL pasted by the user.
+    ``require_state``: a redirect without ``state`` is refused too (browser callbacks)."""
     text = text.strip()
     if not text:
         raise KiteAuthError("No request token given")
     if "://" not in text and "request_token=" not in text:
         return text
     query = parse_qs(urlparse(text).query if "://" in text else text.lstrip("?"))
-    return _token_from_params({k: v[0] for k, v in query.items() if v}, expected_state)
+    params = {k: v[0] for k, v in query.items() if v}
+    return _token_from_params(params, expected_state, require_state=require_state)
 
 
-def _token_from_params(params: dict[str, str], expected_state: str | None) -> str:
+def _token_from_params(
+    params: dict[str, str], expected_state: str | None, *, require_state: bool = False
+) -> str:
     status = params.get("status")
     if status and status != "success":
         raise KiteAuthError(f"Kite login did not succeed (status={status})")
-    if expected_state is not None and "state" in params and params["state"] != expected_state:
-        raise KiteAuthError("Login callback state mismatch; ignoring it")
+    if expected_state is not None:
+        given = params.get("state")
+        if (given is None and require_state) or (given is not None and given != expected_state):
+            raise KiteAuthError("Login callback state mismatch; ignoring it")
     token = params.get("request_token")
     if not token:
         raise KiteAuthError("Redirect URL has no request_token")

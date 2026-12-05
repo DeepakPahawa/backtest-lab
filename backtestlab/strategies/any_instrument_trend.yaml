@@ -1,0 +1,23 @@
+# Universe-agnostic rule: uses only the close price, so it runs unchanged on any series the
+# store holds: stocks, indices, ETFs (NSE lists them as equity) or a mutual-fund NAV series.
+# No volume, OI, VWAP, ATR or high/low is used (a NAV series has none of them), and the exits
+# are percentage based. Run it on one symbol or many:
+#   backtestlab strategy run any_instrument_trend RELIANCE NIFTY50 NIFTYBEES --tf D1
+name: any_instrument_trend
+description: Close-only trend rule (EMA fast > slow, RSI pullback recovery) for any stock, index, ETF or fund.
+timeframe: D1
+params:
+  fast: {default: 50, min: 10, max: 100, step: 10, description: Fast EMA length}
+  slow: {default: 200, min: 100, max: 300, step: 50, description: Slow EMA length}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  pullback: {default: 40, min: 25, max: 50, step: 5, description: RSI level to cross back up through}
+entry_long:
+  all:
+    - "EMA(fast, close) > EMA(slow, close)"
+    - "crossover(RSI(rsi_len, close), pullback)"
+exit_long: "crossunder(EMA(fast, close), EMA(slow, close))"
+exit:
+  stop_loss: { pct: 8 }
+  target:   { rr: 2.0 }
+  time_exit_bars: 60
+execution: same

@@ -97,11 +97,12 @@ constant; NaN never fires:
 ```python
 from backtestlab.indicators.signals import above, below, crossover, crossunder, rising, slope
 
-crossover(fast, slow)     # True on the bar fast goes from <= slow to > slow
+crossover(fast, slow)  # True on the bar fast goes from <= slow to > slow
 crossunder(rsi, 70)
-above(close, ema200); below(close, vwap)
-slope(ema, 5)             # (ema[t] - ema[t-5]) / 5
-rising(ema, 3)            # rose on each of the last 3 bars (also: falling)
+above(close, ema200)
+below(close, vwap)
+slope(ema, 5)  # (ema[t] - ema[t-5]) / 5
+rising(ema, 3)  # rose on each of the last 3 bars (also: falling)
 ```
 
 ## Cache

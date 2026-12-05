@@ -33,6 +33,7 @@ machine output.
 | `sma_crossover_future` | py | `sma_crossover` signals executed in the near-month future |
 | `sma_crossover_option` | py | `sma_crossover` signals executed by buying the ATM weekly CE / PE |
 | `rsi_ema_pullback` | yaml | 4H RSI crossing up from oversold while D1 EMA50 > EMA200 |
+| `any_instrument_trend` | yaml | Close-only D1 rule (EMA50 > EMA200, RSI crossing back up through 40); no volume/ATR, so it runs on stocks, indices, ETFs and NAV-only series. Pass several symbols to run a set: `strategy run any_instrument_trend RELIANCE NIFTYBEES "NIFTY 50"` |
 
 Timeframes are 1H, 4H, 1D, 1W and 1M (`H1`, `H4`, `D1`, `W1`, `MN1` also parse). There is no
 2H timeframe, so the VWAP strategy runs on 1H or 4H.
@@ -43,8 +44,18 @@ Timeframes are 1H, 4H, 1D, 1W and 1M (`H1`, `H4`, `D1`, `W1`, `MN1` also parse).
 from collections.abc import Sequence
 
 from backtestlab.sdk import (
-    AtrStop, ExitRule, IndicatorRequirement, Params, RiskRewardTarget, Signal, Strategy,
-    StrategyContext, TimeExit, Timeframe, param, register_strategy,
+    AtrStop,
+    ExitRule,
+    IndicatorRequirement,
+    Params,
+    RiskRewardTarget,
+    Signal,
+    Strategy,
+    StrategyContext,
+    TimeExit,
+    Timeframe,
+    param,
+    register_strategy,
 )
 
 
@@ -59,8 +70,11 @@ class MyStrategy(Strategy[MyParams]):
 
     params_model = MyParams
 
-    def primary_timeframe(self):  return Timeframe.H4       # omit: the run's --tf
-    def required_timeframes(self): return (Timeframe.D1,)   # confirm timeframes
+    def primary_timeframe(self):
+        return Timeframe.H4  # omit: the run's --tf
+
+    def required_timeframes(self):
+        return (Timeframe.D1,)  # confirm timeframes
 
     def required_indicators(self) -> tuple[IndicatorRequirement, ...]:
         return (
@@ -72,7 +86,11 @@ class MyStrategy(Strategy[MyParams]):
         return (AtrStop(self.params.atr_stop), RiskRewardTarget(2.0), TimeExit(20))
 
     def on_bar(self, ctx: StrategyContext) -> Sequence[Signal]:
-        if ctx.is_flat and ctx.close > ctx.indicator("ema") and ctx.indicator("rsi", Timeframe.D1) < 40:
+        if (
+            ctx.is_flat
+            and ctx.close > ctx.indicator("ema")
+            and ctx.indicator("rsi", Timeframe.D1) < 40
+        ):
             return [ctx.enter_long("pullback in uptrend")]
         return []
 ```

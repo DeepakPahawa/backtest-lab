@@ -15,7 +15,17 @@ import structlog
 LogFormat = Literal["console", "json"]
 
 SECRET_KEYS = frozenset(
-    {"access_token", "request_token", "public_token", "refresh_token", "enctoken", "api_secret"}
+    {
+        "access_token",
+        "request_token",
+        "public_token",
+        "refresh_token",
+        "enctoken",
+        "api_secret",
+        "api_token",
+        "telegram_bot_token",
+        "authorization",
+    }
 )
 """Event keys whose values are always replaced by ``***`` (``instrument_token`` is not secret)."""
 

@@ -1,0 +1,70 @@
+{
+ "bars": 737,
+ "equity_tail": [
+  631726.35,
+  631726.35,
+  631726.35,
+  631726.35,
+  631726.35
+ ],
+ "params": {
+  "allow_short": false,
+  "max_bars": 40,
+  "min_confidence": 0.0,
+  "trail_pct": 0.0
+ },
+ "strategy": "pattern_breakout",
+ "summary": {
+  "bars": 737,
+  "charges": 3782.67,
+  "engine": "fill next_open, costs zerodha, slippage none, sizer default, intrabar stop_first",
+  "execution": "same instrument",
+  "exit_reasons": {
+   "STOP_LOSS": 1,
+   "TIME_EXIT": 1
+  },
+  "final_equity": 631726.35,
+  "gross_pnl": -364490.98,
+  "initial_capital": 1000000.0,
+  "max_drawdown_pct": -43.671,
+  "mode": "single",
+  "net_pnl": -368273.65,
+  "profit_factor": 0.0,
+  "return_pct": -36.827,
+  "signals": 2,
+  "slippage": 0.0,
+  "strategy": "pattern_breakout",
+  "symbols": 1,
+  "timeframe": "1D",
+  "trades": 2,
+  "win_rate_pct": 0.0,
+  "wins": 0
+ },
+ "timeframe": "1D",
+ "trades": [
+  {
+   "bars_held": 40,
+   "costs": 2092.77,
+   "entry_price": 1379.74,
+   "entry_time": "2022-05-16T00:00:00+05:30",
+   "exit_price": 1186.14,
+   "exit_reason": "TIME_EXIT",
+   "exit_time": "2022-07-11T00:00:00+05:30",
+   "net_pnl": -142065.57,
+   "qty": 723,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 13,
+   "costs": 1689.9,
+   "entry_price": 1618.48,
+   "entry_time": "2023-12-19T00:00:00+05:30",
+   "exit_price": 1194.06,
+   "exit_reason": "STOP_LOSS",
+   "exit_time": "2024-01-05T00:00:00+05:30",
+   "net_pnl": -226208.08,
+   "qty": 529,
+   "side": "LONG"
+  }
+ ]
+}

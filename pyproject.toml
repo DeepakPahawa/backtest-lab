@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.13",
+    "cryptography>=44.0",
     "duckdb>=2.0.0",
     "fastapi>=0.165.0",
     "kiteconnect>=5.2.2",
@@ -26,12 +27,19 @@ dependencies = [
 
 [project.optional-dependencies]
 optuna = ["optuna>=4.0"]
+dashboard = [
+    "streamlit>=1.68.0",
+]
+postgres = [
+    "psycopg[binary]>=3.2",
+]
 
 [project.scripts]
 backtestlab = "backtestlab.cli.main:app"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=1.11",
     "pandas-stubs>=2.2",
     "pre-commit>=4.7.0",
@@ -60,6 +68,7 @@ ignore = ["PLR0913", "PLR2004", "PLC0415"]  # PLC0415: heavy deps (kiteconnect, 
 [tool.ruff.lint.per-file-ignores]
 "backtestlab/tests/**" = ["PLR2004", "S101", "PLR0917"]
 "backtestlab/cli/**" = ["PLR0917"]  # Typer commands take one positional per CLI option
+"backtestlab/api/**" = ["PLR0917"]  # route handlers take one parameter per query option
 
 [tool.mypy]
 python_version = "3.12"
@@ -74,6 +83,14 @@ strict = true
 [tool.pytest.ini_options]
 testpaths = ["backtestlab/tests"]
 addopts = "-q --strict-markers"
+
+[tool.coverage.run]
+source = ["backtestlab"]
+omit = ["backtestlab/tests/*", "backtestlab/results/migrations/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
+skip_empty = true
 
 [[tool.mypy.overrides]]
 module = ["kiteconnect", "optuna", "optuna.*", "pyarrow", "pyarrow.*", "plotly", "plotly.*"]

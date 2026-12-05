@@ -47,6 +47,10 @@ YEAR_PARTITIONED: frozenset[Timeframe] = frozenset(
     {Timeframe.M1, Timeframe.M3, Timeframe.M5, Timeframe.M10}
 )
 
+SAMPLE_SOURCE = "sample"
+"""``series.source`` of generated demo data (``backtestlab sample load``). A real fetch of the
+same symbol replaces it instead of merging with it."""
+
 Adjustment = Literal["vendor", "raw", "back_adjusted"]
 """``vendor``: as delivered by the source (Kite applies its own split/bonus adjustment);
 ``raw``: known unadjusted (e.g. a vendor import); ``back_adjusted``: adjusted here from a
@@ -206,6 +210,17 @@ class ParquetStore:
         elif not df.empty:
             self._write_file(
                 self._partition_path(instrument, timeframe, 0), instrument, timeframe, df
+            )
+
+    def drop_series(self, instrument: Instrument, timeframe: Timeframe) -> None:
+        """Delete a series' files and its metadata row (cached resamples go stale by
+        fingerprint on their own)."""
+        for f in self.files(instrument, timeframe):
+            f.unlink()
+        with self.meta.tx() as c:
+            c.execute(
+                "DELETE FROM series WHERE key = ? AND timeframe = ?",
+                (instrument.key, timeframe.value),
             )
 
     # ---------------------------------------------------------------- read

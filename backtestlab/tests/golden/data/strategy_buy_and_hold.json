@@ -1,0 +1,52 @@
+{
+ "bars": 737,
+ "equity_tail": [
+  1298582.56,
+  1293512.56,
+  1329342.56,
+  1361552.56,
+  1381604.35
+ ],
+ "params": {},
+ "strategy": "buy_and_hold",
+ "summary": {
+  "bars": 737,
+  "charges": 2635.65,
+  "engine": "fill next_open, costs zerodha, slippage none, sizer default, intrabar stop_first",
+  "execution": "same instrument",
+  "exit_reasons": {
+   "END_OF_DATA": 1
+  },
+  "final_equity": 1381604.35,
+  "gross_pnl": 384240.0,
+  "initial_capital": 1000000.0,
+  "max_drawdown_pct": -49.456,
+  "mode": "single",
+  "net_pnl": 381604.35,
+  "profit_factor": null,
+  "return_pct": 38.16,
+  "signals": 1,
+  "slippage": 0.0,
+  "strategy": "buy_and_hold",
+  "symbols": 1,
+  "timeframe": "1D",
+  "trades": 1,
+  "win_rate_pct": 100.0,
+  "wins": 1
+ },
+ "timeframe": "1D",
+ "trades": [
+  {
+   "bars_held": 736,
+   "costs": 2635.65,
+   "entry_price": 998.54,
+   "entry_time": "2022-01-04T00:00:00+05:30",
+   "exit_price": 1382.78,
+   "exit_reason": "END_OF_DATA",
+   "exit_time": "2024-12-31T00:00:00+05:30",
+   "net_pnl": 381604.35,
+   "qty": 1000,
+   "side": "LONG"
+  }
+ ]
+}

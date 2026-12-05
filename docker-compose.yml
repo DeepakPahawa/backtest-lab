@@ -1,0 +1,97 @@
+# Backtest Lab: API + dashboard + daily scheduler + Postgres (results database).
+#
+#   cp .env.example .env        # put KITE_API_KEY / KITE_API_SECRET in it
+#   docker compose up --build
+#   open http://localhost:8501  # dashboard; API docs at http://localhost:8000/docs
+#
+# Candles, the instrument master and the Kite session live in the `data` volume; runs, trades
+# and experiments live in Postgres. Data is kept across `docker compose down` (not `down -v`).
+
+x-app: &app
+  build: .
+  image: backtestlab:local
+  restart: unless-stopped
+  environment: &env
+    DATA_DIR: /data
+    DATABASE_URL: sqlite:////data/backtestlab.db
+    RESULTS_DATABASE_URL: postgresql+psycopg://backtestlab:${POSTGRES_PASSWORD:-backtestlab}@db:5432/backtestlab
+    KITE_API_KEY: ${KITE_API_KEY:-}
+    KITE_API_SECRET: ${KITE_API_SECRET:-}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    TZ: Asia/Kolkata
+    SCHEDULE__INSTRUMENTS_TIME: ${SCHEDULE__INSTRUMENTS_TIME:-16:00}
+    SCHEDULE__UPDATE_TIME: ${SCHEDULE__UPDATE_TIME:-16:05}
+    SCHEDULE__OPTIONS_TIME: ${SCHEDULE__OPTIONS_TIME:-16:20}
+    SCHEDULE__OPTIONS_UNDERLYINGS: ${SCHEDULE__OPTIONS_UNDERLYINGS:-NIFTY,BANKNIFTY}
+    API_TOKEN: ${API_TOKEN:-}
+    SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-}
+    LIVE__ENABLED: ${LIVE__ENABLED:-false}
+    LIVE__MODE: ${LIVE__MODE:-paper}
+    LIVE__WATCHLIST: ${LIVE__WATCHLIST:-NIFTYBEES,BANKBEES,GOLDBEES}
+    LIVE__EVAL_TIME: ${LIVE__EVAL_TIME:-15:00}
+    LIVE__TARGET_PCT: ${LIVE__TARGET_PCT:-5}
+    LIVE__MAX_ALLOC_PCT: ${LIVE__MAX_ALLOC_PCT:-50}
+    LIVE__MAX_ORDER_VALUE: ${LIVE__MAX_ORDER_VALUE:-100000}
+    LIVE__MAX_DAILY_VALUE: ${LIVE__MAX_DAILY_VALUE:-200000}
+    LIVE__TELEGRAM_BOT_TOKEN: ${LIVE__TELEGRAM_BOT_TOKEN:-}
+    LIVE__TELEGRAM_CHAT_ID: ${LIVE__TELEGRAM_CHAT_ID:-}
+    LIVE__PUBLIC_URL: ${LIVE__PUBLIC_URL:-http://127.0.0.1:8000}
+  volumes:
+    - data:/data
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: backtestlab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-backtestlab}
+      POSTGRES_DB: backtestlab
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U backtestlab -d backtestlab"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *app
+    command: ["backtestlab", "api", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *env
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
+      API_CORS_ORIGINS: '["http://localhost:8501"]'
+    ports:
+      # Kite redirects the browser here after login: set the Kite app's redirect URL to
+      # http://127.0.0.1:8000/kite/callback
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  dashboard:
+    <<: *app
+    command: ["backtestlab", "dashboard", "serve", "--api-url", "http://api:8000", "--host", "0.0.0.0", "--headless"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    command: ["backtestlab", "schedule", "serve"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  data:
+  pgdata:

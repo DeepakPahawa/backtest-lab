@@ -223,3 +223,14 @@ def test_sync_patterns(store: ResultStore) -> None:
         assert c.execute(text("SELECT count(*) FROM pattern_events")).scalar() == 1
         rows = c.execute(text("SELECT outcome, bars FROM pattern_outcomes")).all()
     assert [tuple(r) for r in rows] == [("success", 5)]
+
+
+def test_json_columns_never_hold_nan() -> None:
+    """PostgreSQL's JSON type rejects NaN, so the engine writes null for it on every database."""
+    import json
+
+    from backtestlab.results.db import json_dumps
+
+    out = json_dumps({"a": float("nan"), "b": [1.0, float("inf")], "c": {"d": -float("inf")}})
+    assert json.loads(out) == {"a": None, "b": [1.0, None], "c": {"d": None}}
+    assert "NaN" not in out

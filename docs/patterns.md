@@ -114,8 +114,9 @@ eye; they were not used to detect it. From Python:
 
 ```python
 from backtestlab.patterns.plot import plot_pattern, save_chart
+
 fig = plot_pattern(bars, event, pad=30)
-save_chart(fig, "chart.html")   # or fig.show()
+save_chart(fig, "chart.html")  # or fig.show()
 ```
 
 ## Adding a pattern

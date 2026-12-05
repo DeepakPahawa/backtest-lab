@@ -39,7 +39,7 @@ from backtestlab.data.db import MetaDB
 from backtestlab.data.instruments import map_kite_instrument
 from backtestlab.data.kite_auth import TokenExpiredError
 from backtestlab.data.ratelimit import Backoff, TokenBucket, call_with_retry
-from backtestlab.data.store import ParquetStore, normalize_bars
+from backtestlab.data.store import SAMPLE_SOURCE, ParquetStore, normalize_bars
 from backtestlab.data.timeutil import as_ist, kite_str, now_ist
 from backtestlab.log import get_logger
 
@@ -100,6 +100,9 @@ def plan_ranges(
     if start > end:
         return []
     info = store.series_info(instrument.key, timeframe)
+    if info is not None and info.source == SAMPLE_SOURCE:
+        store.drop_series(instrument, timeframe)  # demo data never mixes with real bars
+        return [(start, end)]
     if force or info is None or info.first_ts is None or info.last_ts is None:
         return [(start, end)]
     covered_from = info.first_ts

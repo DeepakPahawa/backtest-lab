@@ -3,7 +3,7 @@ every NSE trading day, and daily bars (labelled at midnight) that aggregate them
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,7 @@ from backtestlab.core.market import IST
 from backtestlab.core.models import Instrument
 from backtestlab.data.calendar import TradingCalendar
 from backtestlab.data.timeframes import KITE_H1_STARTS
+from backtestlab.sdk.testing import daily_from_h1
 
 RELIANCE = Instrument(
     instrument_token=738561,
@@ -55,13 +56,4 @@ def kite_h1(
     )
 
 
-def daily_from_h1(h1: pd.DataFrame) -> pd.DataFrame:
-    """Kite-style daily bars (midnight labels) aggregating each day's 60minute bars."""
-    days = pd.DatetimeIndex(h1.index).date
-    out = h1.groupby(days).agg(
-        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
-    )
-    out.index = pd.DatetimeIndex(
-        [datetime.combine(d, time(0, 0), tzinfo=IST) for d in out.index]
-    ).as_unit("ns")
-    return out
+__all__ = ["RELIANCE", "daily_from_h1", "ist", "kite_h1"]

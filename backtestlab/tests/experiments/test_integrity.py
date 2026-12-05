@@ -114,7 +114,7 @@ def test_universes_resolve_from_the_sector_map(exp_env: Path) -> None:  # noqa: 
 def test_migration_matches_the_models(tmp_path: Path) -> None:
     engine = make_engine(f"sqlite:///{tmp_path / 'r.db'}")
     upgrade(engine)
-    assert head_revision() == "0002"
+    assert head_revision() == "0003"
     with engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
     assert diff == []

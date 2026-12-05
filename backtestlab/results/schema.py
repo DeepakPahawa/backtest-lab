@@ -11,16 +11,21 @@ Tables:
 * ``pattern_events`` / ``pattern_outcomes`` - pattern detections and their forward outcomes,
   mirrored from the Phase 6 pattern store (``backtestlab results sync-patterns``);
 * ``experiments`` / ``experiment_jobs`` - batch experiment matrices and their job queue
-  (``backtestlab experiment ...``).
+  (``backtestlab experiment ...``);
+* ``live_state`` / ``live_signals`` / ``live_orders`` / ``live_positions`` / ``live_audit`` -
+  live / paper trading (``backtestlab live ...``): switches, daily signals, buy orders, open
+  positions with their GTT target, and an append-only audit trail.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -276,3 +281,102 @@ class ExperimentJobRow(Base):
     duration_s: Mapped[float | None] = mapped_column(Float)
 
     experiment: Mapped[ExperimentRow] = relationship(back_populates="jobs")
+
+
+# --------------------------------------------------------------------------- live trading
+
+
+class LiveStateRow(Base):
+    """Small key/value switches: ``kill_switch``, ``armed``, ``watchlist``, ``paper``."""
+
+    __tablename__ = "live_state"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveSignalRow(Base):
+    """The strategy's verdict for one symbol on one trading day (and what was done)."""
+
+    __tablename__ = "live_signals"
+    __table_args__ = (UniqueConstraint("trade_date", "strategy", "symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    strategy: Mapped[str] = mapped_column(String(200))
+    symbol: Mapped[str] = mapped_column(String(50))
+    fired: Mapped[bool] = mapped_column(Boolean)
+    price: Mapped[float | None] = mapped_column(Float)
+    decision: Mapped[str] = mapped_column(String(30), default="")
+    """``NO_SIGNAL`` / ``ORDERED`` / ``BLOCKED`` / ``DRY_RUN`` / ``ERROR``."""
+    reason: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveOrderRow(Base):
+    """One buy order. Unique per (day, strategy, symbol), so a rerun can never buy twice."""
+
+    __tablename__ = "live_orders"
+    __table_args__ = (UniqueConstraint("trade_date", "strategy", "symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tag: Mapped[str] = mapped_column(String(20), unique=True)
+    """Sent to the broker with the order, to find it again after an ambiguous error."""
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    strategy: Mapped[str] = mapped_column(String(200))
+    symbol: Mapped[str] = mapped_column(String(50))
+    exchange: Mapped[str] = mapped_column(String(10))
+    mode: Mapped[str] = mapped_column(String(10))
+    qty: Mapped[int] = mapped_column(Integer)
+    order_type: Mapped[str] = mapped_column(String(10))
+    price: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    """``PENDING`` / ``OPEN`` / ``UNKNOWN`` / ``COMPLETE`` / ``REJECTED`` / ``CANCELLED`` /
+    ``FAILED``."""
+    broker_order_id: Mapped[str | None] = mapped_column(String(64))
+    filled_qty: Mapped[int] = mapped_column(Integer, default=0)
+    avg_price: Mapped[float | None] = mapped_column(Float)
+    message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LivePositionRow(Base):
+    """A filled buy waiting for its target, with the GTT that sells it."""
+
+    __tablename__ = "live_positions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("live_orders.id", ondelete="CASCADE"), unique=True
+    )
+    strategy: Mapped[str] = mapped_column(String(200))
+    symbol: Mapped[str] = mapped_column(String(50), index=True)
+    exchange: Mapped[str] = mapped_column(String(10))
+    mode: Mapped[str] = mapped_column(String(10))
+    qty: Mapped[int] = mapped_column(Integer)
+    entry_price: Mapped[float] = mapped_column(Float)
+    target_price: Mapped[float] = mapped_column(Float)
+    gtt_id: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    """``OPEN`` (GTT active or being placed) / ``CLOSED`` (GTT triggered) / ``GTT_GONE`` (the GTT
+    was cancelled or deleted outside the bot: the position is no longer protected)."""
+    message: Mapped[str] = mapped_column(Text, default="")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_price: Mapped[float | None] = mapped_column(Float)
+
+
+class LiveAuditRow(Base):
+    """Append-only trail of every decision and broker call (no secrets)."""
+
+    __tablename__ = "live_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event: Mapped[str] = mapped_column(String(50), index=True)
+    mode: Mapped[str] = mapped_column(String(10))
+    symbol: Mapped[str | None] = mapped_column(String(50))
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict)

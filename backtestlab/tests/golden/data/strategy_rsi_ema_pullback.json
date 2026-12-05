@@ -1,0 +1,118 @@
+{
+ "bars": 1474,
+ "equity_tail": [
+  1338833.0587,
+  1338833.0587,
+  1338833.0587,
+  1338833.0587,
+  1338833.0587
+ ],
+ "params": {
+  "fast": 50,
+  "oversold": 30,
+  "rsi_len": 14,
+  "slow": 200
+ },
+ "strategy": "rsi_ema_pullback",
+ "summary": {
+  "bars": 1474,
+  "charges": 15143.92,
+  "engine": "fill next_open, costs zerodha, slippage none, sizer default, intrabar stop_first",
+  "execution": "same instrument",
+  "exit_reasons": {
+   "STOP_LOSS": 1,
+   "TAKE_PROFIT": 5
+  },
+  "final_equity": 1338833.06,
+  "gross_pnl": 353976.98,
+  "initial_capital": 1000000.0,
+  "max_drawdown_pct": -7.387,
+  "mode": "single",
+  "net_pnl": 338833.06,
+  "profit_factor": 8.688,
+  "return_pct": 33.883,
+  "signals": 6,
+  "slippage": 0.0,
+  "strategy": "rsi_ema_pullback",
+  "symbols": 1,
+  "timeframe": "4H",
+  "trades": 6,
+  "win_rate_pct": 83.33,
+  "wins": 5
+ },
+ "timeframe": "4H",
+ "trades": [
+  {
+   "bars_held": 10,
+   "costs": 2309.07,
+   "entry_price": 1197.94,
+   "entry_time": "2022-11-04T13:15:00+05:30",
+   "exit_price": 1278.918206,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2022-11-14T09:15:00+05:30",
+   "net_pnl": 65145.7758,
+   "qty": 833,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 8,
+   "costs": 2340.63,
+   "entry_price": 1424.89,
+   "entry_time": "2022-12-26T09:15:00+05:30",
+   "exit_price": 1368.945767,
+   "exit_reason": "STOP_LOSS",
+   "exit_time": "2022-12-29T13:15:00+05:30",
+   "net_pnl": -44075.0275,
+   "qty": 746,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 14,
+   "costs": 2365.76,
+   "entry_price": 1369.98,
+   "entry_time": "2023-01-02T13:15:00+05:30",
+   "exit_price": 1472.323074,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2023-01-11T09:15:00+05:30",
+   "net_pnl": 73777.4872,
+   "qty": 744,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 4,
+   "costs": 2532.84,
+   "entry_price": 1250.17,
+   "entry_time": "2023-03-06T13:15:00+05:30",
+   "exit_price": 1341.215359,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2023-03-09T09:15:00+05:30",
+   "net_pnl": 77040.8039,
+   "qty": 874,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 5,
+   "costs": 2704.18,
+   "entry_price": 1387.19,
+   "entry_time": "2023-05-17T09:15:00+05:30",
+   "exit_price": 1481.938525,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2023-05-19T09:15:00+05:30",
+   "net_pnl": 77168.827,
+   "qty": 843,
+   "side": "LONG"
+  },
+  {
+   "bars_held": 15,
+   "costs": 2891.44,
+   "entry_price": 1241.26,
+   "entry_time": "2023-07-12T13:15:00+05:30",
+   "exit_price": 1333.465604,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2023-07-21T13:15:00+05:30",
+   "net_pnl": 89775.1923,
+   "qty": 1005,
+   "side": "LONG"
+  }
+ ]
+}

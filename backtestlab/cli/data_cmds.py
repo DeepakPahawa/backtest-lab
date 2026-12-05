@@ -307,27 +307,25 @@ def capture_options(
 ) -> None:
     """Capture today's candles for live option contracts (run daily after the close).
 
-    Kite has no history for expired options, so schedule this every trading day, e.g. cron:
-    ``30 16 * * 1-5  backtestlab data instruments sync -e NFO && backtestlab data
-    capture-options --underlying NIFTY --expiries 2``.
+    Kite has no history for expired options, so capture them every trading day.
+    ``backtestlab schedule serve`` does this for you (``SCHEDULE__OPTIONS_UNDERLYINGS``).
     """
+    from backtestlab.services.data import option_contracts
+
     ctx = _ctx()
     ex = _exchange(exchange)
-    options = ctx.master.list(ex, segment=Segment.OPTIONS, underlying=underlying.upper())
-    today = now_ist().date()
-    live = sorted({o.expiry for o in options if o.expiry and o.expiry >= today})[:expiries]
-    chosen = [
-        o
-        for o in options
-        if o.expiry in live
-        and o.strike is not None
-        and (min_strike is None or o.strike >= min_strike)
-        and (max_strike is None or o.strike <= max_strike)
-    ]
+    chosen, live = option_contracts(
+        ctx.master,
+        underlying,
+        expiries=expiries,
+        exchange=ex,
+        min_strike=min_strike,
+        max_strike=max_strike,
+    )
     if not chosen:
         fail(f"No live {ex.value} options on {underlying}. Sync the NFO/BFO master first.")
     tf = _timeframe(interval)
-    start = as_ist(from_) if from_ else as_ist(today)
+    start = as_ist(from_) if from_ else as_ist(now_ist().date())
     typer.echo(f"{len(chosen)} contracts, expiries {', '.join(str(d) for d in live)}")
     tasks = build_tasks(ctx.store, chosen, tf, start, now_ist())
     result = _run_tasks(ctx, tasks, f"capture-options {underlying} {tf.value}")

@@ -160,15 +160,34 @@ def _at(d: date, t: time) -> pd.Timestamp:
     return pd.Timestamp(datetime.combine(d, t, tzinfo=IST))
 
 
+def session_closes(
+    index: pd.DatetimeIndex, config: TimeframeConfig, calendar: TradingCalendar
+) -> pd.DatetimeIndex:
+    """The session close of each timestamp's date, vectorised: the regular close for every
+    day, then the (few) special sessions overridden one by one."""
+    index = index.as_unit("ns")
+    regular = pd.Timedelta(hours=SESSION_CLOSE.hour, minutes=SESSION_CLOSE.minute)
+    closes = index.normalize() + regular
+    specials = calendar.special_sessions
+    if specials:
+        days = index.date
+        hit = np.fromiter((d in specials for d in days), dtype=bool, count=len(days))
+        if hit.any():
+            values = closes.asi8.copy()
+            for k in np.flatnonzero(hit):
+                d = days[k]
+                values[k] = _at(d, config.session_close(d, calendar)).as_unit("ns").value
+            closes = pd.DatetimeIndex(pd.to_datetime(values, utc=True)).tz_convert(index.tz)
+    return closes.as_unit("ns")
+
+
 def intraday_bar_end(
     index: pd.DatetimeIndex, minutes: int, config: TimeframeConfig, calendar: TradingCalendar
 ) -> pd.DatetimeIndex:
     """``start + minutes``, capped at the session close of the bar's day."""
     index = index.as_unit("ns")
     ends = index + pd.Timedelta(minutes=minutes)
-    closes = pd.DatetimeIndex(
-        [_at(d, config.session_close(d, calendar)) for d in index.date], tz=index.tz
-    ).as_unit("ns")
+    closes = session_closes(index, config, calendar)
     out = np.minimum(ends.asi8, closes.asi8)
     return pd.DatetimeIndex(pd.to_datetime(out, utc=True)).tz_convert(index.tz)
 
@@ -177,9 +196,7 @@ def daily_bar_end(
     index: pd.DatetimeIndex, config: TimeframeConfig, calendar: TradingCalendar
 ) -> pd.DatetimeIndex:
     """The session close of each bar's date."""
-    return pd.DatetimeIndex(
-        [_at(d, config.session_close(d, calendar)) for d in index.date], tz=index.tz
-    ).as_unit("ns")
+    return session_closes(index, config, calendar)
 
 
 def with_bounds(df: pd.DataFrame, bar_end: pd.DatetimeIndex) -> pd.DataFrame:

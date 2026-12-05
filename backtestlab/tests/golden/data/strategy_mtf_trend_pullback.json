@@ -1,0 +1,61 @@
+{
+ "bars": 1474,
+ "equity_tail": [
+  1063684.1229,
+  1063684.1229,
+  1063684.1229,
+  1063684.1229,
+  1063684.1229
+ ],
+ "params": {
+  "atr_stop": 2.0,
+  "daily_rsi": 14,
+  "entry_ema": 20,
+  "max_bars": 30,
+  "pullback_days": 5,
+  "pullback_rsi": 45.0,
+  "rr": 2.0,
+  "weekly_ema": 20
+ },
+ "strategy": "mtf_trend_pullback",
+ "summary": {
+  "bars": 1474,
+  "charges": 2308.52,
+  "engine": "fill next_open, costs zerodha, slippage none, sizer default, intrabar stop_first",
+  "execution": "same instrument",
+  "exit_reasons": {
+   "TAKE_PROFIT": 1
+  },
+  "final_equity": 1063684.12,
+  "gross_pnl": 65992.64,
+  "initial_capital": 1000000.0,
+  "max_drawdown_pct": -0.468,
+  "mode": "single",
+  "net_pnl": 63684.12,
+  "profit_factor": null,
+  "return_pct": 6.368,
+  "signals": 1,
+  "slippage": 0.0,
+  "strategy": "mtf_trend_pullback",
+  "symbols": 1,
+  "timeframe": "4H",
+  "trades": 1,
+  "win_rate_pct": 100.0,
+  "wins": 1
+ },
+ "timeframe": "4H",
+ "trades": [
+  {
+   "bars_held": 8,
+   "costs": 2308.52,
+   "entry_price": 1418.06,
+   "entry_time": "2023-01-09T09:15:00+05:30",
+   "exit_price": 1511.79955,
+   "exit_reason": "TAKE_PROFIT",
+   "exit_time": "2023-01-12T13:15:00+05:30",
+   "net_pnl": 63684.1229,
+   "qty": 704,
+   "side": "LONG"
+  }
+ ]
+}

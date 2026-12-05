@@ -119,3 +119,15 @@ def synthetic_frames(
 
 
 __all__ = ["SYNTH", "frames_from_h1", "synthetic_frames", "synthetic_h1"]
+
+
+def daily_from_h1(h1: pd.DataFrame) -> pd.DataFrame:
+    """Kite-style daily bars (midnight labels) aggregating each day's 60minute bars."""
+    days = pd.DatetimeIndex(h1.index).date
+    out = h1.groupby(days).agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+    )
+    out.index = pd.DatetimeIndex(
+        [datetime.combine(d, time(0, 0), tzinfo=IST) for d in out.index]
+    ).as_unit("ns")
+    return out

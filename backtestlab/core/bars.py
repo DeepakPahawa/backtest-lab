@@ -6,10 +6,12 @@ A bar frame is a ``pd.DataFrame`` indexed by a tz-aware ``DatetimeIndex`` in Asi
 
 from __future__ import annotations
 
+import functools
+import weakref
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -93,6 +95,30 @@ class LookaheadError(IndexError):
     """Raised when code tries to read a bar after the current one."""
 
 
+_COLUMN_CACHE: dict[int, tuple[weakref.ref[pd.DataFrame], dict[str, np.ndarray[Any, Any]]]] = {}
+"""Per-frame numpy columns, so ``BarView.value`` is an array index instead of a pandas lookup
+(the hot path of every event-loop backtest). Entries drop when their frame is collected."""
+
+
+def _evict(key: int, _ref: object) -> None:
+    _COLUMN_CACHE.pop(key, None)
+
+
+def column_array(df: pd.DataFrame, column: str) -> np.ndarray[Any, Any]:
+    """``df[column]`` as a cached numpy array. Frames behind a :class:`BarView` are read-only
+    by contract, so the cached copy cannot go stale."""
+    key = id(df)
+    entry = _COLUMN_CACHE.get(key)
+    if entry is None or entry[0]() is not df:
+        entry = (weakref.ref(df, functools.partial(_evict, key)), {})
+        _COLUMN_CACHE[key] = entry
+    arrays = entry[1]
+    arr = arrays.get(column)
+    if arr is None:
+        arr = arrays[column] = df[column].to_numpy()
+    return arr
+
+
 class BarView:
     """Read-only window over a bar frame that ends at the current bar ``i``.
 
@@ -141,7 +167,7 @@ class BarView:
             raise LookaheadError(f"ago={ago} would read a future bar")
         if ago > self._i:
             raise IndexError(f"ago={ago} is before the first bar")
-        return float(self._df[column].to_numpy()[self._i - ago])
+        return float(column_array(self._df, column)[self._i - ago])
 
     def __getitem__(self, column: str) -> float:
         return self.value(column)

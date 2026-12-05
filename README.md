@@ -3,15 +3,35 @@
 Modular backtesting platform for Indian markets (NSE/BSE equities, NFO futures & options),
 using Zerodha Kite Connect historical data.
 
-## Setup
+## Quick start
+
+**Docker** (dashboard + API + daily scheduler + Postgres, with synthetic demo data preloaded):
 
 ```bash
-uv sync
+cp .env.example .env              # add KITE_API_KEY / KITE_API_SECRET to use real data
+docker compose up --build
+# dashboard http://localhost:8501   API docs http://localhost:8000/docs
+```
+
+Then log in to Kite from the dashboard's Data page (see [docs/kite-setup.md](docs/kite-setup.md)).
+Kite tokens expire daily around 06:00 IST, so log in each trading day before 16:00, when the
+scheduler syncs instruments, tops up candles and captures the option chain
+([docs/operations.md](docs/operations.md)).
+
+**Local**:
+
+```bash
+uv sync --extra dashboard
 cp .env.example .env   # fill in Kite credentials
 uv run pre-commit install
-uv run pytest
+make ci                # lint, types, tests, coverage floors
+uv run backtestlab sample load       # synthetic demo data, no Kite needed
 uv run backtestlab plugins list
 ```
+
+Documentation index: [docs/README.md](docs/README.md): architecture, add a strategy / indicator /
+pattern / data source, cost assumptions and [known limitations](docs/limitations.md) (survivorship
+bias, expired options, corporate actions): read the last one before trusting a result.
 
 ## Layout
 
@@ -23,7 +43,9 @@ uv run backtestlab plugins list
 | `engine/` | Backtest loop, broker sim, cost models, sizing |
 | `results/` | Persistence, metrics, success-rate analytics |
 | `experiments/` | Batch experiments: job queue, optimisation, walk-forward, Monte Carlo, overfit flags |
+| `services/` | One function per use case, shared by the API, CLI and scheduler |
 | `api/`, `cli/`, `dashboard/` | FastAPI, Typer, Streamlit |
+| `scheduler/` | Daily jobs: instrument sync, candle update, option-chain capture |
 
 ## Plugins
 
@@ -36,12 +58,15 @@ from pydantic import Field
 from backtestlab.core.interfaces import Params, Strategy, StrategyContext
 from backtestlab.core.registry import register_strategy
 
+
 class MyParams(Params):
     period: int = Field(default=20, ge=2, description="Lookback")
+
 
 @register_strategy("my_strategy")
 class MyStrategy(Strategy[MyParams]):
     """One-line summary shown by `backtestlab plugins list`."""
+
     params_model = MyParams
     version = "1.0.0"
 
@@ -234,3 +259,27 @@ backtestlab results export RUN --format xlsx
 backtestlab results tearsheet RUN --open
 ```
 
+
+## API & dashboard
+
+A FastAPI backend (plugins, instruments, universes, data fetch, backtests, experiments,
+leaderboard, pattern scans) and a Streamlit dashboard on top of it. Long work (fetch,
+backtest, experiment, pattern scan) returns `202` plus a job; poll `GET /jobs/{id}`.
+OpenAPI docs are at `/docs`.
+
+```bash
+uv sync --extra dashboard
+backtestlab api serve                 # http://127.0.0.1:8000  (docs at /docs)
+backtestlab dashboard serve           # http://localhost:8501
+```
+
+Pages: **Data** (Kite status, fetch/update, quality report), **Backtest** (strategy form
+generated from the plugin's param schema, universe by industry / index / sector / list /
+symbols / segment, timeframes, dates, costs, sizing), **Results** (KPIs, equity + drawdown,
+trades coloured SUCCESS / FAILURE, candlestick with indicators, entries/exits and patterns),
+**Leaderboard** (strategy x industry x timeframe heatmap) and **Patterns**.
+
+Settings: `API_JOB_MODE` (`process` default, `thread` for tests), `API_WORKERS` (default 2),
+`API_CORS_ORIGINS`. For Kite login from the dashboard, set the app's redirect URL to
+`http://127.0.0.1:8000/kite/callback`. Job state lives in `DATA_DIR/jobs/`; jobs left running
+by a dead API process show as `INTERRUPTED`.
