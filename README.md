@@ -186,3 +186,34 @@ universe:
   contracts stay resolvable. ATM uses the underlying's last stored close (`--spot` overrides;
   today it falls back to Kite LTP when logged in). `weekly` on an underlying with only monthly
   expiries (BANKNIFTY since Nov 2024) uses the nearest monthly and says so.
+
+## Backtest engine
+
+Bar-by-bar broker simulation: next-open / same-close fills, limit and stop orders, a
+configurable intrabar rule (stop first by default), Zerodha charges from a dated rates file,
+slippage, sizers, intraday-only equity shorts, F&O lots / expiry / rollover / margin,
+portfolio mode with shared capital and parallel isolated runs. See
+[docs/engine.md](docs/engine.md).
+
+```bash
+backtestlab backtest run rsi_mean_reversion TCS --from 2020-01-01 --explain 3 --csv tcs.csv
+```
+
+## Results & success rates
+
+Every backtest run is saved (SQLAlchemy + Alembic, `RESULTS_DATABASE_URL`, default
+`DATA_DIR/results.db`) with every trade and its outcome (SUCCESS / FAILURE / BREAKEVEN under a
+pluggable rule stored with the run), metrics overall and by symbol / industry / sector /
+segment / timeframe / year, the equity curve and a benchmark comparison. Success rate is
+successes / (successes + failures) with a 95% Wilson interval and a low-confidence flag under
+30 trades. See [docs/results.md](docs/results.md).
+
+```bash
+backtestlab results leaderboard --group-by industry,timeframe
+backtestlab results leaderboard --industry Healthcare --tf 4H   # best strategy there
+backtestlab results trades --industry Healthcare --outcome FAILURE
+backtestlab results show RUN --by symbol
+backtestlab results export RUN --format xlsx
+backtestlab results tearsheet RUN --open
+```
+

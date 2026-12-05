@@ -12,3 +12,6 @@ dist/
 data_store/
 *.db
 *.sqlite
+# generated reports
+tearsheets/
+exports/

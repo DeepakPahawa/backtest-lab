@@ -8,10 +8,12 @@ from typing import Annotated
 
 import typer
 
+from backtestlab.cli.backtest_cmds import backtest_app
 from backtestlab.cli.data_cmds import data_app
 from backtestlab.cli.indicator_cmds import indicators_app
 from backtestlab.cli.kite_cmds import kite_app
 from backtestlab.cli.pattern_cmds import patterns_app
+from backtestlab.cli.results_cmds import results_app
 from backtestlab.cli.strategy_cmds import strategy_app
 from backtestlab.cli.universe_cmds import universe_app
 from backtestlab.core import registry
@@ -27,6 +29,8 @@ app.add_typer(universe_app, name="universe")
 app.add_typer(indicators_app, name="indicators")
 app.add_typer(patterns_app, name="patterns")
 app.add_typer(strategy_app, name="strategy")
+app.add_typer(backtest_app, name="backtest")
+app.add_typer(results_app, name="results")
 
 
 @app.callback()

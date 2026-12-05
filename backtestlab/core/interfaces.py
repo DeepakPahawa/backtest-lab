@@ -35,7 +35,9 @@ from backtestlab.core.bars import BarRow, BarView
 from backtestlab.core.enums import (
     Exchange,
     OrderSide,
+    OrderType,
     PriceSource,
+    Product,
     Side,
     SignalAction,
     TradeOutcome,
@@ -538,11 +540,28 @@ class StrategyContext:
         *,
         stop_loss: float | None = None,
         target: float | None = None,
+        limit: float | None = None,
+        stop_entry: float | None = None,
+        valid_bars: int = 1,
+        strength: float = 1.0,
         **metadata: JsonValue,
     ) -> Signal:
-        """A long entry at this bar's close (filled on a later bar)."""
-        return self._signal(
-            SignalAction.ENTER_LONG, reason, stop_loss=stop_loss, target=target, metadata=metadata
+        """A long entry decided at this bar's close (filled on a later bar).
+
+        Market by default; ``limit=`` buys only if price trades at or below it, ``stop_entry=``
+        only if it trades at or above it, within ``valid_bars`` bars. ``strength`` ranks
+        competing entries in portfolio mode.
+        """
+        return self._entry(
+            SignalAction.ENTER_LONG,
+            reason,
+            stop_loss,
+            target,
+            limit,
+            stop_entry,
+            valid_bars,
+            strength,
+            metadata,
         )
 
     def enter_short(
@@ -551,10 +570,54 @@ class StrategyContext:
         *,
         stop_loss: float | None = None,
         target: float | None = None,
+        limit: float | None = None,
+        stop_entry: float | None = None,
+        valid_bars: int = 1,
+        strength: float = 1.0,
         **metadata: JsonValue,
     ) -> Signal:
+        """A short entry; ``limit=`` sells at or above it, ``stop_entry=`` at or below it."""
+        return self._entry(
+            SignalAction.ENTER_SHORT,
+            reason,
+            stop_loss,
+            target,
+            limit,
+            stop_entry,
+            valid_bars,
+            strength,
+            metadata,
+        )
+
+    def _entry(  # noqa: PLR0917
+        self,
+        action: SignalAction,
+        reason: str,
+        stop_loss: float | None,
+        target: float | None,
+        limit: float | None,
+        stop_entry: float | None,
+        valid_bars: int,
+        strength: float,
+        metadata: dict[str, JsonValue],
+    ) -> Signal:
+        if limit is not None and stop_entry is not None:
+            raise ValueError("Give limit= or stop_entry=, not both")
+        order_type, price = OrderType.MARKET, None
+        if limit is not None:
+            order_type, price = OrderType.LIMIT, limit
+        elif stop_entry is not None:
+            order_type, price = OrderType.STOP, stop_entry
         return self._signal(
-            SignalAction.ENTER_SHORT, reason, stop_loss=stop_loss, target=target, metadata=metadata
+            action,
+            reason,
+            stop_loss=stop_loss,
+            target=target,
+            order_type=order_type,
+            price=price,
+            valid_bars=valid_bars,
+            strength=strength,
+            metadata=metadata,
         )
 
     def exit(self, reason: str = "", **metadata: JsonValue) -> Signal:
@@ -599,6 +662,22 @@ class StrategyContext:
         if ago > view.i:
             return float("nan")
         return view.value(name, ago)
+
+
+@dataclass(frozen=True)
+class VectorSignals:
+    """Position-independent long entries / exits for the vectorised fast path.
+
+    A strategy returns these from an optional ``vector_signals(prepared_bars)`` method (or
+    ``None`` when its current params need the event loop). ``entries`` / ``exits`` are
+    boolean Series on the prepared bars' index; they must say exactly what ``on_bar`` would
+    do: enter long on an entry bar while flat, exit on an exit bar while long.
+    """
+
+    entries: pd.Series
+    exits: pd.Series
+    entry_reason: str = ""
+    exit_reason: str = ""
 
 
 class Strategy[P: Params](Plugin[P]):
@@ -675,24 +754,61 @@ class Strategy[P: Params](Plugin[P]):
 
 
 class CostModel[P: Params](Plugin[P]):
-    """Statutory and broker charges for a single fill (brokerage, STT, fees, GST, stamp)."""
+    """Statutory and broker charges for a single fill (brokerage, STT, fees, GST, stamp).
+
+    ``product`` picks the charge profile (equity delivery / intraday, F&O); ``None`` lets the
+    model choose from the instrument (equity: delivery). ``settlement`` marks an expiry
+    settlement leg (no order is placed, so only exercise STT may apply).
+    """
 
     @abstractmethod
-    def costs(self, fill: Fill, instrument: Instrument, *, is_entry: bool) -> CostBreakdown: ...
+    def costs(
+        self,
+        fill: Fill,
+        instrument: Instrument,
+        *,
+        is_entry: bool,
+        product: Product | None = None,
+        settlement: bool = False,
+    ) -> CostBreakdown: ...
 
 
 class SlippageModel[P: Params](Plugin[P]):
-    """Moves a reference price against the trader to model spread and impact."""
+    """Moves a reference price against the trader to model spread and impact.
+
+    ``atr`` is the ATR of the last bar CLOSED before the fill (never the fill bar's own range)
+    when the model sets ``needs_atr``.
+    """
+
+    needs_atr: ClassVar[int] = 0
+    """ATR length this model needs (0: none)."""
 
     @abstractmethod
     def apply(
-        self, price: float, side: OrderSide, quantity: int, bar: BarRow, instrument: Instrument
+        self,
+        price: float,
+        side: OrderSide,
+        quantity: int,
+        bar: BarRow,
+        instrument: Instrument,
+        *,
+        atr: float | None = None,
     ) -> float:
         """Return the slipped price: >= ``price`` for buys, <= ``price`` for sells."""
 
 
+FillTiming = Literal["next_bar", "same_bar"]
+
+
 class FillModel[P: Params](Plugin[P]):
-    """Turns an order into a fill on the given bar, which is always after the signal bar."""
+    """Turns an order into a fill on a bar.
+
+    With ``timing = "next_bar"`` the engine offers the bars after the signal bar; with
+    ``"same_bar"`` it offers the signal bar itself, after its close (so only its close is a
+    fair price for market orders). LIMIT / STOP orders fill if the bar touches their price.
+    """
+
+    timing: ClassVar[FillTiming] = "next_bar"
 
     @abstractmethod
     def fill(self, order: Order, bar: BarRow, instrument: Instrument) -> Fill | None:
@@ -700,10 +816,26 @@ class FillModel[P: Params](Plugin[P]):
 
 
 class PositionSizer[P: Params](Plugin[P]):
-    """Decides quantity for an entry signal. Result must be a multiple of ``lot_size``."""
+    """Decides quantity for an entry signal. Result must be a multiple of ``lot_size``.
+
+    ``price`` is the expected fill price per unit of the traded ``instrument``;
+    ``unit_capital`` the capital one unit ties up (the price for cash equity and bought
+    options, the margin for futures and written options); ``stop_distance`` the loss per unit
+    if the stop is hit (``None`` without a stop); ``lots`` the execution spec's lot count.
+    """
 
     @abstractmethod
-    def size(self, signal: Signal, price: float, equity: float, instrument: Instrument) -> int: ...
+    def size(
+        self,
+        signal: Signal,
+        price: float,
+        equity: float,
+        instrument: Instrument,
+        *,
+        unit_capital: float | None = None,
+        stop_distance: float | None = None,
+        lots: int = 1,
+    ) -> int: ...
 
 
 class OutcomeClassifier[P: Params](Plugin[P]):

@@ -42,6 +42,7 @@ from backtestlab.core.interfaces import (
     Strategy,
     StrategyContext,
     TimeframeNotReadyError,
+    VectorSignals,
     param,
 )
 from backtestlab.core.models import Instrument, Position, Signal, Trade
@@ -77,6 +78,7 @@ __all__ = [
     "TimeframeNotReadyError",
     "Trade",
     "TrailingStop",
+    "VectorSignals",
     "param",
     "register_strategy",
 ]

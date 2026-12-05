@@ -1,0 +1,65 @@
+# Zerodha charges, by profile. RATES CHANGE: add a version with its effective date rather than
+# editing an old one, so old backtests keep the rates that applied when their trades happened.
+# Each version inherits every key of the version before it and overrides what it lists.
+#
+# Source: https://zerodha.com/charges and NSE / SEBI circulars. Verify before relying on them;
+# override this file with <DATA_DIR>/zerodha_charges.yaml (same shape).
+#
+# Units: *_pct are percent of turnover (premium turnover for options). brokerage is
+# min(pct% x turnover, max) per order, or a flat amount per order. sebi_per_crore is rupees per
+# Rs 1 crore of turnover. dp_per_sell is per scrip per delivery sell, before GST. GST is charged
+# on brokerage + exchange transaction charges + SEBI fees + DP charges.
+gst_pct: 18.0
+round_to: 2  # each charge on each fill is rounded to paise, as on a contract note
+
+versions:
+  - from: 2000-01-01
+    note: rates before NSE's 1 Oct 2024 transaction-charge revision and the F&O STT increase
+    profiles:
+      eq_delivery:
+        brokerage: {pct: 0.0}
+        stt_buy_pct: 0.1
+        stt_sell_pct: 0.1
+        txn_pct: {NSE: 0.00322, BSE: 0.00375}
+        sebi_per_crore: 10.0
+        stamp_buy_pct: 0.015
+        dp_per_sell: 13.0
+      eq_intraday:
+        brokerage: {pct: 0.03, max: 20.0}
+        stt_buy_pct: 0.0
+        stt_sell_pct: 0.025
+        txn_pct: {NSE: 0.00322, BSE: 0.00375}
+        sebi_per_crore: 10.0
+        stamp_buy_pct: 0.003
+        dp_per_sell: 0.0
+      futures:
+        brokerage: {pct: 0.03, max: 20.0}
+        stt_buy_pct: 0.0
+        stt_sell_pct: 0.0125
+        txn_pct: {NSE: 0.0019, BSE: 0.0}
+        sebi_per_crore: 10.0
+        stamp_buy_pct: 0.002
+        dp_per_sell: 0.0
+      options:
+        brokerage: {flat: 20.0}
+        stt_buy_pct: 0.0
+        stt_sell_pct: 0.0625       # on premium
+        stt_exercise_pct: 0.125    # on intrinsic value, long ITM options settled at expiry
+        txn_pct: {NSE: 0.05, BSE: 0.0325}
+        sebi_per_crore: 10.0
+        stamp_buy_pct: 0.003
+        dp_per_sell: 0.0
+
+  - from: 2024-10-01
+    note: NSE transaction charges revised (true-to-label); STT on F&O raised (Budget 2024)
+    profiles:
+      eq_delivery: {txn_pct: {NSE: 0.00297, BSE: 0.00375}}
+      eq_intraday: {txn_pct: {NSE: 0.00297, BSE: 0.00375}}
+      futures: {stt_sell_pct: 0.02, txn_pct: {NSE: 0.00173, BSE: 0.0}}
+      options: {stt_sell_pct: 0.1, txn_pct: {NSE: 0.03503, BSE: 0.0325}}
+
+  - from: 2026-04-01
+    note: STT on F&O raised (Union Budget 2026-27) - verify against zerodha.com/charges
+    profiles:
+      futures: {stt_sell_pct: 0.05}
+      options: {stt_sell_pct: 0.15}

@@ -85,6 +85,17 @@ class SignalIntent(StrEnum):
     EXIT = "EXIT"
 
 
+class Product(StrEnum):
+    """Zerodha product / charge profile of a position."""
+
+    CNC = "CNC"
+    """Cash-and-carry: equity delivery (held overnight)."""
+    MIS = "MIS"
+    """Margin intraday square-off: equity intraday."""
+    NRML = "NRML"
+    """Normal: overnight F&O."""
+
+
 class OrderType(StrEnum):
     MARKET = "MARKET"
     LIMIT = "LIMIT"
@@ -125,3 +136,5 @@ class ExitReason(StrEnum):
     END_OF_DAY = "END_OF_DAY"
     END_OF_DATA = "END_OF_DATA"
     EXPIRY = "EXPIRY"
+    ROLLOVER = "ROLLOVER"
+    """A futures leg closed to roll into the next contract (the position carries on)."""

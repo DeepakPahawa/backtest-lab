@@ -55,6 +55,9 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data_store")
     database_url: str = "sqlite:///./data_store/backtestlab.db"
+    results_database_url: str | None = None
+    """SQLAlchemy URL of the results database (runs, trades, metrics, equity curves).
+    Default: ``sqlite:///DATA_DIR/results.db``. Its schema is managed by Alembic."""
     plugins_dir: Path | None = None
     """Extra directory of plugin files, loaded alongside the built-in ones."""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -99,6 +102,10 @@ class Settings(BaseSettings):
         if not self.database_url.startswith(prefix):
             raise ValueError(f"DATABASE_URL must start with {prefix!r}, got {self.database_url!r}")
         return Path(self.database_url.removeprefix(prefix))
+
+    @property
+    def results_url(self) -> str:
+        return self.results_database_url or f"sqlite:///{self.data_dir / 'results.db'}"
 
     @property
     def candles_dir(self) -> Path:

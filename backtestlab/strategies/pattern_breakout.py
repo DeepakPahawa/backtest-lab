@@ -60,7 +60,23 @@ class PatternBreakout(Strategy[PatternBreakoutParams]):
             if ev.confidence < self.params.min_confidence or ev.direction is None:
                 continue
             if ev.direction is Side.LONG:
-                return [ctx.enter_long(ev.pattern, stop_loss=ev.invalidation, target=ev.target)]
+                return [
+                    ctx.enter_long(
+                        ev.pattern,
+                        stop_loss=ev.invalidation,
+                        target=ev.target,
+                        pattern=ev.pattern,
+                        pattern_confidence=ev.confidence,
+                    )
+                ]
             if self.params.allow_short:
-                return [ctx.enter_short(ev.pattern, stop_loss=ev.invalidation, target=ev.target)]
+                return [
+                    ctx.enter_short(
+                        ev.pattern,
+                        stop_loss=ev.invalidation,
+                        target=ev.target,
+                        pattern=ev.pattern,
+                        pattern_confidence=ev.confidence,
+                    )
+                ]
         return []

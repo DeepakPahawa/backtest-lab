@@ -30,7 +30,8 @@ def test_plugins_list_shows_every_kind() -> None:
     for kind in registry.REGISTRIES:
         assert kind in result.output
     assert "buy_and_hold" in result.output
-    assert "(none)" in result.output  # e.g. indicators, still empty
+    for name in ("zerodha", "next_open", "pct_equity", "fixed_risk", "atr"):
+        assert name in result.output
 
 
 def test_plugins_list_json_and_kind_filter() -> None:

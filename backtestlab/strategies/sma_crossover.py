@@ -17,6 +17,7 @@ from backtestlab.sdk import (
     Signal,
     Strategy,
     StrategyContext,
+    VectorSignals,
     param,
     register_strategy,
 )
@@ -61,6 +62,18 @@ class SmaCrossover(Strategy[SmaCrossoverParams]):
 
     def warmup_bars(self) -> int:
         return self.params.slow
+
+    def vector_signals(self, bars: pd.DataFrame) -> VectorSignals | None:
+        """Fast path (long-only, no stop): same trades as ``on_bar``."""
+        p = self.params
+        if p.allow_short or p.atr_stop > 0:
+            return None
+        return VectorSignals(
+            bars["cross_up"].astype(bool),
+            bars["cross_down"].astype(bool),
+            entry_reason=f"{p.ma}{p.fast} > {p.slow}",
+            exit_reason="cross down",
+        )
 
     def on_bar(self, ctx: StrategyContext) -> Sequence[Signal]:
         if ctx.bar["cross_up"]:

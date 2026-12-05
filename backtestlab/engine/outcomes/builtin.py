@@ -77,3 +77,54 @@ class ByExitReason(OutcomeClassifier[ExitReasonParams]):
         if trade.exit_reason in self.params.failure_reasons:
             return TradeOutcome.FAILURE
         return classify_outcome(trade.net_pnl, self.params.fallback_band)
+
+
+class RMultipleParams(Params):
+    min_r: float = Field(default=1.0, gt=0, description="Success when net R >= this")
+    breakeven_band: float = Field(
+        default=0.0, ge=0, description="Net P&L within +/- this many rupees is a breakeven"
+    )
+
+
+@register_outcome_classifier("r_multiple")
+class RMultiple(OutcomeClassifier[RMultipleParams]):
+    """Success when net P&L reaches ``min_r`` times the initial risk; anything short of it
+    that is not a breakeven is a failure. Trades without a stop are judged on net P&L."""
+
+    params_model = RMultipleParams
+
+    def classify(self, trade: Trade) -> TradeOutcome:
+        band = self.params.breakeven_band
+        r = trade.r_multiple
+        if r is None:
+            return classify_outcome(trade.net_pnl, band)
+        if r >= self.params.min_r:
+            return TradeOutcome.SUCCESS
+        if abs(trade.net_pnl) <= band:
+            return TradeOutcome.BREAKEVEN
+        return TradeOutcome.FAILURE
+
+
+class ReturnWithinParams(Params):
+    min_return_pct: float = Field(default=2.0, gt=0, description="Net return % needed")
+    max_bars: int = Field(default=10, ge=1, description="... closed within this many bars")
+    breakeven_band: float = Field(
+        default=0.0, ge=0, description="Net P&L within +/- this many rupees is a breakeven"
+    )
+
+
+@register_outcome_classifier("return_within")
+class ReturnWithin(OutcomeClassifier[ReturnWithinParams]):
+    """Success when the trade closed with net return >= ``min_return_pct`` within
+    ``max_bars`` bars; otherwise a failure (or breakeven inside the band). Judged on the closed
+    trade, not the intrabar path."""
+
+    params_model = ReturnWithinParams
+
+    def classify(self, trade: Trade) -> TradeOutcome:
+        p = self.params
+        if trade.return_pct >= p.min_return_pct and trade.bars_held <= p.max_bars:
+            return TradeOutcome.SUCCESS
+        if abs(trade.net_pnl) <= p.breakeven_band:
+            return TradeOutcome.BREAKEVEN
+        return TradeOutcome.FAILURE

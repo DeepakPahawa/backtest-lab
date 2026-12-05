@@ -15,6 +15,7 @@ from backtestlab.core.enums import (
     OptionType,
     OrderSide,
     OrderType,
+    Product,
     RunStatus,
     Segment,
     Side,
@@ -112,6 +113,13 @@ class Signal(DomainModel):
     stop_loss: float | None = Field(default=None, gt=0)
     target: float | None = Field(default=None, gt=0)
     strength: float = Field(default=1.0, ge=0.0, le=1.0)
+    """Ranks competing entries in portfolio mode (higher first)."""
+    order_type: OrderType = OrderType.MARKET
+    """Entry order type: MARKET, or a LIMIT / STOP at ``price`` (filled if touched)."""
+    price: float | None = Field(default=None, gt=0)
+    """Limit or stop-entry price (signal-series terms) for LIMIT / STOP entries."""
+    valid_bars: int = Field(default=1, ge=1)
+    """How many bars a LIMIT / STOP entry stays working before it is cancelled."""
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
     @property
@@ -120,6 +128,10 @@ class Signal(DomainModel):
 
     @model_validator(mode="after")
     def _check_brackets(self) -> Self:
+        if self.order_type is not OrderType.MARKET and self.price is None:
+            raise ValueError(f"{self.order_type.value} entry needs price")
+        if self.action is SignalAction.EXIT and self.order_type is not OrderType.MARKET:
+            raise ValueError("EXIT signals are market orders")
         if self.action is SignalAction.EXIT:
             if self.stop_loss is not None or self.target is not None:
                 raise ValueError("EXIT signals cannot carry stop_loss/target")
@@ -174,10 +186,14 @@ class CostBreakdown(DomainModel):
     sebi: float = Field(default=0.0, ge=0)
     stamp_duty: float = Field(default=0.0, ge=0)
     gst: float = Field(default=0.0, ge=0)
+    dp_charges: float = Field(default=0.0, ge=0)
+    """Depository charges on a delivery sell (GST on them is in ``gst``)."""
     slippage: float = Field(default=0.0, ge=0)
+    """Rupees lost to slippage (fill prices on trades are the unslipped reference prices)."""
 
     @property
-    def total(self) -> float:
+    def charges(self) -> float:
+        """Statutory and broker charges (everything except slippage)."""
         return (
             self.brokerage
             + self.stt
@@ -185,8 +201,12 @@ class CostBreakdown(DomainModel):
             + self.sebi
             + self.stamp_duty
             + self.gst
-            + self.slippage
+            + self.dp_charges
         )
+
+    @property
+    def total(self) -> float:
+        return self.charges + self.slippage
 
     def __add__(self, other: CostBreakdown) -> CostBreakdown:
         fields = type(self).model_fields
@@ -246,14 +266,35 @@ class Trade(DomainModel):
     entry_time: ISTDatetime
     entry_price: float = Field(gt=0)
     exit_time: ISTDatetime
-    exit_price: float = Field(gt=0)
+    exit_price: float = Field(ge=0)
+    """0 only for an option that expired worthless."""
     costs: CostBreakdown = Field(default_factory=CostBreakdown)
+    entry_costs: CostBreakdown = Field(default_factory=CostBreakdown)
+    """The entry leg's share of ``costs`` (``costs`` is entry + exit)."""
+    product: Product | None = None
     mae: float = Field(default=0.0, ge=0)
     mfe: float = Field(default=0.0, ge=0)
     bars_held: int = Field(ge=0)
     exit_reason: ExitReason
     outcome: TradeOutcome | None = None
     tag: str = ""
+    signal_key: str | None = None
+    """Instrument key of the signal series (the underlying when a derivative was traded)."""
+    initial_risk: float | None = Field(default=None, gt=0)
+    """Rupees at risk at entry for the whole quantity, from the initial stop (``None``: no
+    stop). For options it uses the delta the engine assumes when sizing."""
+    signal_metadata: dict[str, JsonValue] = Field(default_factory=dict)
+    """The entry signal's ``metadata`` (e.g. ``pattern`` for pattern strategies)."""
+
+    @property
+    def r_multiple(self) -> float | None:
+        """Net P&L in units of the initial risk; ``None`` without a stop."""
+        return None if not self.initial_risk else self.net_pnl / self.initial_risk
+
+    @property
+    def symbol(self) -> str:
+        """Tradingsymbol of the signal series (the traded contract when it is unknown)."""
+        return (self.signal_key or self.instrument).split(":", 1)[-1]
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -308,7 +349,7 @@ class BacktestConfig(DomainModel):
     slippage_params: dict[str, JsonValue] = Field(default_factory=dict)
     fill_model: str = "next_open"
     fill_params: dict[str, JsonValue] = Field(default_factory=dict)
-    sizer: str = "fixed_fraction"
+    sizer: str = "pct_equity"
     sizer_params: dict[str, JsonValue] = Field(default_factory=dict)
     outcome_classifier: str = "net_pnl"
     outcome_params: dict[str, JsonValue] = Field(default_factory=dict)
