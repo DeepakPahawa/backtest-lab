@@ -9,6 +9,7 @@ from backtestlab.dashboard.client import ApiError
 from backtestlab.dashboard.state import get_api
 from backtestlab.dashboard.views import (
     backtest,
+    btst,
     data,
     leaderboard,
     live,
@@ -28,6 +29,7 @@ def main() -> None:
         st.Page(leaderboard.render, title="Leaderboard", icon="🏆", url_path="leaderboard"),
         st.Page(patterns.render, title="Patterns", icon="🔎", url_path="patterns"),
         st.Page(pool_sim.render, title="Pool simulation", icon="💰", url_path="pool-sim"),
+        st.Page(btst.render, title="BTST", icon="🌙", url_path="btst"),
         st.Page(live.render, title="Live trading", icon="🚦", url_path="live"),
     ]
     nav_registry.PAGES.update({p.url_path: p for p in pages})

@@ -15,6 +15,7 @@ from backtestlab.api.auth import check_config, require_token
 from backtestlab.api.jobs import JobManager
 from backtestlab.api.routes import (
     backtests,
+    btst,
     catalog,
     data,
     experiments,
@@ -77,7 +78,7 @@ def create_app() -> FastAPI:
         msgs = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
         return JSONResponse({"detail": msgs}, status_code=422)
 
-    for module in (catalog, data, backtests, experiments, patterns, pool_sim, jobs, live):
+    for module in (catalog, data, backtests, experiments, patterns, pool_sim, btst, jobs, live):
         app.include_router(module.router)
     return app
 
