@@ -164,8 +164,9 @@ def test_h4_bar_visible_exactly_when_it_closes(feed: MultiTimeframeFeed) -> None
 
 
 def test_weekly_visible_only_after_last_session_of_week(feed: MultiTimeframeFeed) -> None:
-    assert at(feed, "2024-05-17 14:15").data(W1).timestamp == ist("2024-05-06")
-    assert at(feed, "2024-05-17 15:15").data(W1).timestamp == ist("2024-05-13")
+    # (not the week of 13 May 2024: its last session is the Saturday 18 May special session)
+    assert at(feed, "2024-05-10 14:15").data(W1).timestamp == ist("2024-04-29")
+    assert at(feed, "2024-05-10 15:15").data(W1).timestamp == ist("2024-05-06")
 
 
 # --------------------------------------------------------------------------- lookahead

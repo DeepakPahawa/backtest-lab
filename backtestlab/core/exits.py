@@ -325,6 +325,19 @@ class TimeExit(ExitRule):
 
 
 @dataclass(frozen=True, slots=True)
+class NextOpenExit(ExitRule):
+    """Exit at the open of the first bar after the entry bar (an overnight hold).
+
+    With the ``same_close`` fill model this is buy-at-close / sell-at-next-open (BTST); with
+    ``next_open`` the position is held for exactly one bar, open to open. The engine applies
+    it at the open, before stops and targets, so the exit price is that bar's open.
+    """
+
+    def describe(self) -> str:
+        return "NextOpenExit()"
+
+
+@dataclass(frozen=True, slots=True)
 class IndicatorExit(ExitRule):
     """Exit at the next open when ``when(ctx, position)`` is true at a bar's close."""
 
@@ -383,6 +396,7 @@ __all__ = [
     "FixedStop",
     "FixedTarget",
     "IndicatorExit",
+    "NextOpenExit",
     "RiskRewardTarget",
     "TimeExit",
     "TrailingStop",

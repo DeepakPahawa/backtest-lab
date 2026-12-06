@@ -50,7 +50,13 @@ from backtestlab.core.enums import (
     Side,
     SignalAction,
 )
-from backtestlab.core.exits import SESSION_LAST, ExitDecision, ExitRule, sorted_rules
+from backtestlab.core.exits import (
+    SESSION_LAST,
+    ExitDecision,
+    ExitRule,
+    NextOpenExit,
+    sorted_rules,
+)
 from backtestlab.core.interfaces import (
     CostModel,
     FillModel,
@@ -1057,6 +1063,16 @@ def simulate(  # noqa: PLR0912, PLR0915 - the event loop reads best as one funct
                 broker.close(b, i, float(col[j]) if j is not None else None, reason, note)
             b.pending_exit = None
 
+    def exit_at_open(active: list[tuple[SymbolBook, int]]) -> None:
+        """``NextOpenExit``: a position opened on an earlier bar closes at this bar's open."""
+        for b, i in active:
+            if b.pos is None or not any(isinstance(r, NextOpenExit) for r in b.rules):
+                continue
+            j = b.pos.series.at(b.series.stamps[i])
+            px = float(b.pos.series.o[j]) if j is not None else None
+            broker.close(b, i, px, ExitReason.TIME_EXIT, "next open")
+            b.pending_exit = None
+
     for raw in stamps:
         ts = pd.Timestamp(raw, tz="UTC").tz_convert(tz)
         active = [(b, i) for b in live_books if (i := b.series.at(ts)) is not None]
@@ -1064,6 +1080,7 @@ def simulate(  # noqa: PLR0912, PLR0915 - the event loop reads best as one funct
         # ---- 1. the open: pending orders fill (ctx still shows the previous close)
         if not same_bar:
             fill_exits(active, at_close=False)
+        exit_at_open(active)
         fill_entries(active, at_close=False)
 
         # ---- 2. intrabar stops / targets on the signal series

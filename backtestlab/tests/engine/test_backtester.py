@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from backtestlab.core.enums import ExitReason, OrderType, Product, Side
-from backtestlab.core.exits import FixedStop, FixedTarget
+from backtestlab.core.exits import FixedStop, FixedTarget, NextOpenExit
 from backtestlab.core.interfaces import NoParams, Strategy, StrategyContext
 from backtestlab.core.models import CostBreakdown, Instrument, Signal
 from backtestlab.core.timeframe import Timeframe
@@ -78,6 +78,23 @@ def test_same_close_fill_model() -> None:
     (t,) = res.trades
     assert (t.entry_time, t.entry_price) == (frame.index[2], 100.0)
     assert (t.exit_time, t.exit_price) == (frame.index[3], 103.0)
+
+
+def test_next_open_exit_buys_the_close_and_sells_the_next_open() -> None:
+    frame = bars(ENTRY_BAR, (105, 108, 104, 107))
+    res = run(Scripted({2: long_()}, [NextOpenExit()]), frame, fill_model="same_close", **QTY100)
+    (t,) = res.trades
+    assert (t.entry_time, t.entry_price) == (frame.index[2], 100.0)
+    assert (t.exit_time, t.exit_price) == (frame.index[3], 102.0)
+    assert t.exit_reason is ExitReason.TIME_EXIT
+
+
+def test_next_open_exit_with_next_open_fills_holds_one_bar() -> None:
+    frame = bars(ENTRY_BAR, (105, 108, 104, 107))
+    res = run(Scripted({2: long_()}, [NextOpenExit()]), frame, **QTY100)
+    (t,) = res.trades
+    assert (t.entry_time, t.entry_price) == (frame.index[3], 102.0)
+    assert (t.exit_time, t.exit_price) == (frame.index[4], 105.0)
 
 
 def test_pct_equity_sizing_leaves_room_for_charges() -> None:
