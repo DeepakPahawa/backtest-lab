@@ -26,12 +26,16 @@ holidays:
          2026-11-24, 2026-12-25]
 
 special_sessions:
+  - 2020-02-01  # Union Budget (Saturday)
   - 2020-11-14  # Muhurat (Diwali, Saturday)
   - 2021-11-04  # Muhurat
   - 2022-10-24  # Muhurat
   - 2023-11-12  # Muhurat (Sunday)
   - 2024-01-20  # Special full session (Saturday)
   - 2024-03-02  # Special session, DR-site switchover (Saturday)
+  - 2024-05-18  # Special session, DR-site switchover (Saturday)
   - 2024-11-01  # Muhurat
+  - 2025-02-01  # Union Budget (Saturday)
   - 2025-10-21  # Muhurat
+  - 2026-02-01  # Union Budget (Sunday)
   - 2026-11-08  # Muhurat (Sunday)
