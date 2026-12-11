@@ -15,3 +15,5 @@ data_store/
 # generated reports
 tearsheets/
 exports/
+# personal Claude Code overrides
+.claude/settings.local.json

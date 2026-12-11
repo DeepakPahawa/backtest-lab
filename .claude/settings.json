@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(make test)",
+      "Bash(make lint)",
+      "Bash(make typecheck)",
+      "Bash(make check)",
+      "Bash(make golden)",
+      "Bash(make cov)",
+      "Bash(uv run backtestlab --help)",
+      "Bash(uv run backtestlab strategy list:*)",
+      "Bash(uv run backtestlab strategy show:*)",
+      "Bash(uv run backtestlab strategy validate:*)",
+      "Bash(uv run backtestlab strategy run:*)",
+      "Bash(uv run backtestlab results runs:*)",
+      "Bash(uv run backtestlab results show:*)",
+      "Bash(uv run backtestlab results trades:*)",
+      "Bash(uv run backtestlab results leaderboard:*)",
+      "Bash(uv run backtestlab live status)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git commit:*)",
+      "Bash(make up)",
+      "Bash(make down)",
+      "Bash(uv add:*)",
+      "Bash(uv remove:*)",
+      "Bash(uv run backtestlab data:*)",
+      "Bash(uv run backtestlab results delete:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(./**/.kite_session.json)",
+      "Read(./backtestlab/tests/golden/data/**)",
+      "Edit(./backtestlab/tests/golden/data/**)",
+      "Read(./uv.lock)",
+      "Read(./.coverage)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard_bash.sh", "timeout": 5 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post_edit.sh", "timeout": 20 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_typecheck.sh", "timeout": 60 }]
+      }
+    ]
+  }
+}
