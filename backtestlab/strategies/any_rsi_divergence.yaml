@@ -1,0 +1,55 @@
+# RSI Divergence: buy when price makes a lower swing low but RSI makes a higher one.
+#
+# Idea: a lower low in price with a higher low in RSI (regular bullish divergence) means the
+# selling lost momentum. Optionally also buy hidden bullish divergence (price higher low, RSI
+# lower low) while the close is above its EMA(`trend_len`): a pullback inside an uptrend.
+# Swing lows are fractal pivots (`pivot_left` bars before, `pivot_right` after); a divergence
+# is only known `pivot_right` bars after its low (indicator `rsi_div`), so there is no lookahead.
+# Entry: within `confirm_bars` bars of that confirmation, on the first close above the prior
+# bar's high. Signal on the closed bar, fill at the next open. Long only. Runs on stocks and ETFs
+# (set min_turnover lower for thin ETFs).
+#
+# Risk: ATR stop `stop_atr` below the entry, `rr`-times-risk target, exit when RSI rises above
+# `exit_rsi`, time exit after 40 bars. Stops can gap: the fill is the gap open, so position
+# sizing (risk ~0.5-1% of capital per trade) caps the loss. The position cap and market filter
+# belong to the Stock / ETF Trend Plan service.
+#   backtestlab backtest run any_rsi_divergence -u NIFTY50 --from 2018-01-01
+name: any_rsi_divergence
+title: RSI Divergence
+family: any_rsi_divergence
+version: 0.1.0
+description: RSI Divergence - buy a confirmed bullish RSI divergence (price lower low, RSI higher low; optionally hidden divergence in an uptrend) on a close above the prior high; ATR stop, R target, RSI exit, time exit.
+timeframe: D1
+params:
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  pivot_left: {default: 5, min: 2, max: 20, step: 1, description: Bars before a swing low}
+  pivot_right: {default: 3, min: 1, max: 10, step: 1, description: Bars after a swing low (confirmation delay)}
+  min_gap: {default: 5, min: 1, max: 50, step: 1, description: Min bars between the two swing lows}
+  max_gap: {default: 60, min: 10, max: 200, step: 10, description: Max bars between the two swing lows}
+  os_level: {default: 40, min: 20, max: 100, step: 5, description: First RSI low must be at or below this (100 = off)}
+  confirm_bars: {default: 5, min: 0, max: 20, step: 1, description: Bars after confirmation to wait for the trigger}
+  use_hidden: {default: 0, min: 0, max: 1, step: 1, description: 1 = also buy hidden bullish divergence in an uptrend}
+  trend_len: {default: 100, min: 20, max: 300, step: 10, description: EMA length for the hidden-divergence uptrend}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length for the liquidity floor}
+  min_turnover: {default: 50000000, min: 0, max: 500000000, step: 10000000, description: Min average daily traded value in INR (5e7 = 5 crore)}
+  min_price: {default: 20, min: 0, max: 500, step: 10, description: Skip instruments priced below this INR}
+  stop_atr: {default: 2.0, min: 0.5, max: 6.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+  rr: {default: 2.0, min: 0.5, max: 5.0, step: 0.5, description: Target in multiples of the stop distance}
+  exit_rsi: {default: 70, min: 50, max: 90, step: 5, description: Sell when RSI rises above this}
+entry_long:
+  all:
+    - "close > high[1]"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+    - any:
+        - "RSI_DIV(rsi_len=rsi_len, pivot_left=pivot_left, pivot_right=pivot_right, min_gap=min_gap, max_gap=max_gap, os_level=os_level).bull_age <= confirm_bars"
+        - all:
+            - "use_hidden > 0"
+            - "close > EMA(trend_len, close)"
+            - "RSI_DIV(rsi_len=rsi_len, pivot_left=pivot_left, pivot_right=pivot_right, min_gap=min_gap, max_gap=max_gap, os_level=os_level).hidden_bull_age <= confirm_bars"
+exit_long: "RSI(rsi_len, close) > exit_rsi"
+exit:
+  stop_loss: { atr: stop_atr }
+  target: { rr: rr }
+  time_exit_bars: 40
+execution: same

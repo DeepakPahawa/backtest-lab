@@ -1,0 +1,41 @@
+# RSI Divergence (any_rsi_divergence) tuned walk-forward on NIFTY 50 and NIFTY NEXT 50, daily.
+# Run: backtestlab experiment run docs/examples/rsi_divergence_wfa.yaml -j 2
+experiment:
+  name: rsi-divergence-wfa
+  start: 2010-01-01
+  end: 2026-12-17
+
+  strategies:
+    - name: any_rsi_divergence
+      grid:
+        os_level: [30, 40, 100]      # 100 = no oversold filter on the first RSI low
+        stop_atr: [1.5, 2.5]
+        rr: [1.5, 3.0]
+        exit_rsi: [60, 75]
+
+  universes:
+    - { index: "NIFTY 50" }
+    - { index: "NIFTY NEXT 50" }
+
+  timeframes: [1D]
+
+  search:
+    method: grid
+    objective: profit_factor
+    min_trades: 40
+  split: { oos_fraction: 0.3 }       # last ~5 years held out
+  walk_forward: { in_sample_months: 36, out_of_sample_months: 12 }
+  monte_carlo: { runs: 1000, trades: oos }
+  heatmap: { params: [stop_atr, rr] }
+  thresholds:
+    min_oos_trades: 30
+    max_success_drop_pts: 15
+    min_wfa_efficiency: 0.5
+    min_neighbour_ratio: 0.5
+    mc_dd_p95_limit_pct: 40
+
+  engine:
+    initial_capital: 1000000
+    cost_model: zerodha
+    slippage_model: pct
+    slippage_params: { pct: 0.05 }

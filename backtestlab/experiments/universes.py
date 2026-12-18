@@ -88,7 +88,12 @@ def _resolve_one(  # noqa: PLR0911
         return [_finish(ref, ref.name or "symbols", ref.symbols, notes)]
     assert ref.symbol_list
     return [
-        _finish(ref, ref.name or ref.symbol_list, load_universe(ref.symbol_list, data_dir), notes)
+        _finish(
+            ref,
+            ref.name or ref.symbol_list,
+            load_universe(ref.symbol_list, data_dir, sectors),
+            notes,
+        )
     ]
 
 

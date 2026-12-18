@@ -33,6 +33,36 @@ Documentation index: [docs/README.md](docs/README.md): architecture, add a strat
 pattern / data source, cost assumptions and [known limitations](docs/limitations.md) (survivorship
 bias, expired options, corporate actions): read the last one before trusting a result.
 
+## ETF Trend Plan alerts on Telegram (Mac Mini)
+
+Every trading day the scheduler scans your watched ETFs (EMA 9/26 cross-up, RSI(14) > 50, Nifty
+above its 50-day SMA) and messages the ones that trigger. Read-only: it never places an order.
+
+**One-time setup** (details in [docs/etf-trend-alerts.md](docs/etf-trend-alerts.md)):
+
+1. Put `KITE_API_KEY`, `KITE_API_SECRET`, `SCHEDULE__TREND_ALERTS=true`, `LIVE__TELEGRAM_BOT_TOKEN`,
+   `LIVE__TELEGRAM_CHAT_ID` and `LIVE__PUBLIC_URL=http://localhost:8000` in `.env`.
+2. Set the Kite app's redirect URL to `http://localhost:8000/kite/callback`.
+3. Install the always-on API and scheduler (launchd), then check:
+
+   ```bash
+   deploy/macos/install.sh
+   uv run backtestlab alerts doctor
+   ```
+
+4. Pick your ETFs on the React app's Watch alerts page, or `uv run backtestlab alerts select`.
+
+**Every trading day:** log in to Kite (the token expires ~06:00 IST), then check `alerts doctor`.
+You get single-ETF messages 15:00 to 15:10 and a summary at 15:15. The exact steps are in
+[docs/morning-routine.md](docs/morning-routine.md); the command cheat-sheet is
+[docs/daily-checklist.md](docs/daily-checklist.md).
+
+```bash
+uv run backtestlab kite login        # daily login
+uv run backtestlab alerts doctor     # health check, sends nothing
+uv run backtestlab alerts scan       # today's triggers now, prints only (--notify to send)
+```
+
 ## Layout
 
 | Package | Role |

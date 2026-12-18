@@ -195,7 +195,8 @@ def _tasks_for_update(ctx: Any, req: FetchRequest) -> tuple[list[FetchTask], str
                 ctx.store, [contract], info.timeframe, info.last_ts, end, continuous=True
             )
         else:
-            if inst.expiry is not None and inst.expiry < info.last_ts.date():
+            # Kite serves no candles for expired contracts: topping them up can only fail.
+            if inst.expiry is not None and inst.expiry < end.date():
                 continue
             tasks += build_tasks(ctx.store, [inst], info.timeframe, info.last_ts, end)
     return tasks, f"api update x{len(tasks)}"

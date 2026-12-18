@@ -18,6 +18,7 @@ from backtestlab.data.universe import (
     UniverseResolver,
     UniverseSpec,
     UnknownUniverseError,
+    load_universe,
     resolve_universe,
 )
 from backtestlab.tests.data.universe_fixtures import (
@@ -318,3 +319,38 @@ def test_resolve_universe_helper(
     f = tmp_path / "u.yaml"
     f.write_text("universe:\n  include: {symbols: [TCS]}\n")
     assert [i.key for i in resolve_universe(f, umaster, sectors, ON).instruments] == ["NSE:TCS"]
+
+
+# --------------------------------------------------------------------------- named lists
+
+
+NEXT50 = [f"NXT{i:02d}" for i in range(50)]
+
+
+@pytest.mark.parametrize("name", ["NIFTYNEXT50", "NIFTY NEXT 50", "nifty next 50", "NIFTYNXT50"])
+def test_load_universe_falls_back_to_stored_snapshot(db: MetaDB, tmp_path: Path, name: str) -> None:
+    sm = SectorMap(db)
+    sm.load_constituents("NIFTY NEXT 50", [Constituent("OLD1")], date(2025, 1, 1))
+    sm.load_constituents("NIFTY NEXT 50", [Constituent(s) for s in NEXT50], date(2026, 6, 1))
+    assert load_universe(name, tmp_path, sm) == sorted(NEXT50)
+
+
+def test_load_universe_multi_word_indices(db: MetaDB, tmp_path: Path) -> None:
+    sm = SectorMap(db)
+    sm.load_constituents("NIFTY BANK", [Constituent("HDFCBANK")], date(2026, 6, 1))
+    sm.load_constituents("NIFTY MIDCAP 150", [Constituent("MID1")], date(2026, 6, 1))
+    assert load_universe("NIFTYBANK", tmp_path, sm) == ["HDFCBANK"]
+    assert load_universe("NIFTY_MIDCAP_150", tmp_path, sm) == ["MID1"]
+
+
+def test_load_universe_prefers_symbol_list_file(db: MetaDB, tmp_path: Path) -> None:
+    sm = SectorMap(db)
+    sm.load_constituents("NIFTY NEXT 50", [Constituent(s) for s in NEXT50], date(2026, 6, 1))
+    (tmp_path / "universes").mkdir()
+    (tmp_path / "universes" / "NIFTYNEXT50.txt").write_text("# mine\nabc\n")
+    assert load_universe("NIFTYNEXT50", tmp_path, sm) == ["ABC"]
+
+
+def test_load_universe_unknown_without_snapshot(tmp_path: Path) -> None:
+    with pytest.raises(UnknownUniverseError, match="universe sync"):
+        load_universe("NIFTYNEXT50", tmp_path)

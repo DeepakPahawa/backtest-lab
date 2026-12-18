@@ -343,3 +343,15 @@ def test_isolated_mode_gives_each_symbol_its_own_capital() -> None:
     assert {t.quantity for t in res.trades} == {979}
     assert res.initial_capital == 300_000
     assert res.equity.iloc[0] == pytest.approx(300_000)
+
+
+def test_symbol_without_bars_in_the_window_is_skipped_not_crashed() -> None:
+    """An isolated run on an empty frame (a stock listed after the window) gives no trades."""
+    from backtestlab.core import registry
+
+    strategy = registry.strategies.create("any_rsi_divergence", {})  # needs ATR, RSI
+    frame = bars().iloc[:0]
+    res = Backtester(EngineConfig(initial_capital=100_000.0)).run(
+        strategy, [(SYNTH, {D1: frame}), (SYNTH, {D1: bars()})], timeframe=D1
+    )
+    assert res.trades == []

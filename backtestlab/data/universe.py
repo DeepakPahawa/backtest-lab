@@ -106,11 +106,24 @@ def universe_path(name: str, data_dir: Path) -> Path | None:
     return None
 
 
-def load_universe(name: str, data_dir: Path) -> list[str]:
+def load_universe(name: str, data_dir: Path, sectors: SectorMap | None = None) -> list[str]:
+    """Symbols of a named universe: a symbol-list file (``DATA_DIR/universes/NAME.txt`` or a
+    bundled one) first, else the latest stored constituent snapshot of the index in
+    ``sectors``. Names match loosely (``NIFTYNEXT50`` == ``NIFTY NEXT 50``)."""
     path = universe_path(name, data_dir)
+    if path is None and sectors is not None:
+        sectors.ensure_seeded()
+        m = sectors.members(name)
+        if m is not None and m.symbols:
+            return list(m.symbols)
     if path is None:
         known = sorted({p.stem for p in BUNDLED_DIR.glob("*.txt")} | set(NSE_INDEX_CSV))
-        raise UnknownUniverseError(f"Unknown universe {name!r}. Known: {', '.join(known)}")
+        hint = (
+            ""
+            if sectors is not None
+            else " (index names need stored constituents: `backtestlab universe sync`)"
+        )
+        raise UnknownUniverseError(f"Unknown universe {name!r}. Known: {', '.join(known)}{hint}")
     symbols = []
     for line in path.read_text().splitlines():
         sym = line.split("#", 1)[0].strip().upper()

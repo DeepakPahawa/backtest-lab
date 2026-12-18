@@ -33,6 +33,7 @@ from backtestlab.data.resampler import (
     cross_check_daily,
     cross_check_h4,
 )
+from backtestlab.data.sector_map import SectorMap
 from backtestlab.data.store import ParquetStore, load_corporate_actions
 from backtestlab.data.timeframes import (
     H1AnchorError,
@@ -198,7 +199,7 @@ def _resolve(
 ) -> list[Instrument]:
     names = [s.upper() for s in symbols]
     if universe:
-        names += load_universe(universe, ctx.settings.data_dir)
+        names += load_universe(universe, ctx.settings.data_dir, SectorMap(ctx.db))
     if not names:
         raise typer.BadParameter("Give --symbols and/or --universe")
     found, missing = ctx.master.get_many(exchange, list(dict.fromkeys(names)))
@@ -574,7 +575,8 @@ def adjust(
 @handle_errors
 def universe_show(name: Annotated[str, typer.Argument()] = "NIFTY50") -> None:
     """List a universe's symbols."""
-    syms = load_universe(name, get_settings().data_dir)
+    ctx = _ctx()
+    syms = load_universe(name, ctx.settings.data_dir, SectorMap(ctx.db))
     typer.echo("\n".join(syms))
     typer.echo(f"({len(syms)} symbols)")
 

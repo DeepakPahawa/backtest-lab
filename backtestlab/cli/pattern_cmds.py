@@ -15,6 +15,7 @@ from backtestlab.cli.data_cmds import Ctx, _csv, _ctx, _exchange, _timeframe
 from backtestlab.cli.indicator_cmds import param_rows
 from backtestlab.core import registry
 from backtestlab.core.market import IST
+from backtestlab.data.sector_map import SectorMap
 from backtestlab.data.universe import load_universe
 
 patterns_app = typer.Typer(
@@ -70,7 +71,6 @@ def _overrides(sets: list[str] | None, names: list[str]) -> dict[str, dict[str, 
 
 
 def _sectors(ctx: Ctx) -> dict[str, Any]:
-    from backtestlab.data.sector_map import SectorMap
 
     try:
         sm = SectorMap(ctx.db)
@@ -160,7 +160,7 @@ def scan(
     if symbols:
         syms = [s.upper() for s in _csv(symbols)]
     elif universe:
-        syms = load_universe(universe, c.settings.data_dir)
+        syms = load_universe(universe, c.settings.data_dir, SectorMap(c.db))
     else:
         fail("give --universe NAME or --symbols A,B")
     tf = _timeframe(timeframe)

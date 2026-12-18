@@ -109,7 +109,7 @@ def resolve_items(ctx: Any, sel: UniverseSelector) -> tuple[list[dict[str, Any]]
 
     if sel.name:
         try:
-            names = load_universe(sel.name, ctx.settings.data_dir)
+            names = load_universe(sel.name, ctx.settings.data_dir, sector_map(ctx))
         except (UnknownUniverseError, FileNotFoundError) as exc:
             raise ServiceError(str(exc), 404) from exc
         for sym in names:

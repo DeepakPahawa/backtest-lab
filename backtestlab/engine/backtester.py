@@ -1384,6 +1384,13 @@ def run_single(
             )
         except FastPathUnsupportedError:
             pass
+    plan = TimeframePlan.for_strategy(strategy, timeframe or Timeframe.D1)
+    primary = frames.get(plan.primary)
+    if primary is None or primary.empty:  # e.g. listed after a walk-forward window ends
+        empty = _new_result(strategy, plan.primary, "single", cfg, spec)
+        empty.symbols = [instrument.key]
+        empty.notes.append("no bars")
+        return empty
     book = SymbolBook(
         strategy,
         instrument,

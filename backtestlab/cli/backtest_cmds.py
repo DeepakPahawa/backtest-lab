@@ -111,6 +111,7 @@ def run(  # noqa: PLR0912, PLR0915
 
     Example: ``backtestlab backtest run rsi_mean_reversion TCS --from 2020-01-01 --explain 3``.
     """
+    from backtestlab.data.sector_map import SectorMap
     from backtestlab.data.universe import load_universe
     from backtestlab.engine.backtester import Backtester, EngineConfig
     from backtestlab.engine.mtf import TimeframePlan
@@ -129,7 +130,7 @@ def run(  # noqa: PLR0912, PLR0915
     syms = list(symbols or cfg.get("symbols") or [])
     uni = universe or cfg.get("universe")
     if uni and not syms:
-        syms = load_universe(uni, c.settings.data_dir)
+        syms = load_universe(uni, c.settings.data_dir, SectorMap(c.db))
     if not syms:
         fail("Give symbol(s), --universe NAME, or `symbols:` in --config")
     strategy = _instance(name, {**(cfg.get("params") or {}), **_sets(sets)})
