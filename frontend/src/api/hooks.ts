@@ -4,6 +4,9 @@ import { api, unwrap } from './client'
 import type {
   AlertSelection,
   Equity,
+  EmaVpCrossRequest,
+  EmaVpCrossResult,
+  EmaVpSymbol,
   EtfDetail,
   EtfInfo,
   EtfScreener,
@@ -176,4 +179,20 @@ export const useVolumeProfile = (query: VolumeProfileQuery) =>
       (await unwrap(
         api.GET('/volume-profile', { params: { query } }),
       )) as unknown as VolumeProfileResult,
+  })
+
+/** NSE stocks and ETFs with stored daily bars, for the EMA Cross + Volume picker. */
+export const useEmaVpSymbols = () =>
+  useQuery({
+    queryKey: ['ema-vp-cross', 'symbols'],
+    staleTime: 5 * 60_000,
+    queryFn: async () =>
+      (await unwrap(api.GET('/ema-vp-cross/symbols'))) as unknown as EmaVpSymbol[],
+  })
+
+/** Backtests the EMA Cross + Volume strategy on one symbol (a POST that returns the result). */
+export const useEmaVpCross = () =>
+  useMutation({
+    mutationFn: async (body: EmaVpCrossRequest) =>
+      (await unwrap(api.POST('/ema-vp-cross', { body }))) as unknown as EmaVpCrossResult,
   })

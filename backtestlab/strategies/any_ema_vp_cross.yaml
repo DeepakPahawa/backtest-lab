@@ -1,0 +1,60 @@
+# EMA Cross + Volume Profile: an EMA 9/26 cross up that comes out of a high-volume level,
+# ideally right after a bullish RSI divergence.
+#
+# Idea: the trigger is EMA(fast) crossing above EMA(slow) on a closed daily bar. A cross only
+# counts when the move that led to it is backed by volume, checked over the `setup_bars` bars
+# up to and including the cross (the "setup"):
+#   1. RSI divergence (use_div = 1, default): a bullish RSI divergence (price lower low, RSI
+#      higher low) was confirmed in the setup. A divergence is known `pivot_right` bars after
+#      its low (indicator `rsi_div`), so no lookahead. Set use_div = 0 to ignore it.
+#   2. Volume Profile level (use_vp = 1): the lowest low of the setup sits inside the previous
+#      completed month's value area (VAL..VAH, the band holding `va_pct` % of the month's
+#      volume, from `volume_profile`). A lower va_pct hugs the POC more tightly.
+#   3. Volume (vol_mult > 0): some bar in the setup traded at least vol_mult x its prior
+#      `vol_len`-bar average volume. vol_mult = 0 switches it off.
+# Liquidity floor: average traded value above `min_turnover` and close above `min_price`.
+# Signal on the closed bar, fill at the next open. Long only. Runs on any NSE stock or ETF
+# with stored daily volume (NAV-only series have no volume, so the volume checks never pass).
+#
+# Exit: EMA(fast) crosses back below EMA(slow), or the ATR stop `stop_atr` x ATR(14) below
+# the entry. Stops can gap: the fill is the gap open, so position sizing caps the loss.
+# Page: EMA Cross + Volume (services/ema_vp_cross.py) runs it on one stock or ETF.
+#   backtestlab strategy run any_ema_vp_cross RELIANCE NIFTYBEES --tf D1
+name: any_ema_vp_cross
+title: EMA Cross + Volume Profile
+family: any_ema_vp_cross
+version: 0.1.0
+description: EMA Cross + Volume Profile - EMA 9/26 cross up whose setup low sits in last month's Volume Profile value area on heavy volume, optionally after a bullish RSI divergence; EMA cross-down exit, ATR stop.
+timeframe: D1
+params:
+  fast: {default: 9, min: 3, max: 50, step: 1, description: Fast EMA length}
+  slow: {default: 26, min: 10, max: 200, step: 1, description: Slow EMA length}
+  setup_bars: {default: 10, min: 1, max: 40, step: 1, description: "Bars up to the cross that make the setup (divergence, low, volume)"}
+  use_div: {default: 1, min: 0, max: 1, step: 1, description: 1 = a bullish RSI divergence must be confirmed in the setup}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length for the divergence}
+  pivot_left: {default: 5, min: 2, max: 20, step: 1, description: Bars before an RSI-divergence swing low}
+  pivot_right: {default: 3, min: 1, max: 10, step: 1, description: Bars after a swing low (confirmation delay)}
+  os_level: {default: 40, min: 20, max: 100, step: 5, description: First RSI low must be at or below this (100 = off)}
+  use_vp: {default: 1, min: 0, max: 1, step: 1, description: 1 = the setup low must sit in last month's Volume Profile value area}
+  va_pct: {default: 70, min: 20, max: 95, step: 5, description: "Value area share of volume in percent (lower = closer to the POC)"}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length}
+  vol_mult: {default: 1.5, min: 0, max: 4.0, step: 0.25, description: A setup bar's volume vs its average (0 = off)}
+  min_turnover: {default: 10000000, min: 0, max: 500000000, step: 5000000, description: Min average daily traded value in INR (1e7 = 1 crore)}
+  min_price: {default: 10, min: 0, max: 500, step: 5, description: Skip instruments priced below this INR}
+  stop_atr: {default: 2.5, min: 0.5, max: 6.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+entry_long:
+  all:
+    - "crossover(EMA(fast, close), EMA(slow, close))"
+    - any:
+        - "use_div < 1"
+        - "RSI_DIV(rsi_len=rsi_len, pivot_left=pivot_left, pivot_right=pivot_right, os_level=os_level).bull_age < setup_bars"
+    - any:
+        - "use_vp < 1"
+        - "between(lowest(low, setup_bars), VOLUME_PROFILE(value_area_pct=va_pct).val, VOLUME_PROFILE(value_area_pct=va_pct).vah)"
+    - "highest(volume / average(volume, vol_len)[1], setup_bars) >= vol_mult"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+exit_long: "crossunder(EMA(fast, close), EMA(slow, close))"
+exit:
+  stop_loss: { atr: stop_atr }
+execution: same

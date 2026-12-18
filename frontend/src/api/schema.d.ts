@@ -249,6 +249,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ema-vp-cross": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backtest EMA 9/26 cross + RSI divergence + Volume Profile on one symbol */
+        post: operations["run_ema_vp_cross_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ema-vp-cross/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** NSE stocks and ETFs with stored daily bars */
+        get: operations["symbols_ema_vp_cross_symbols_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/etf-detail": {
         parameters: {
             query?: never;
@@ -1182,6 +1216,31 @@ export interface components {
              */
             workers: number;
         };
+        /** Bar */
+        Bar: {
+            /** Close */
+            close: number | null;
+            /** Ema Fast */
+            ema_fast: number | null;
+            /** Ema Slow */
+            ema_slow: number | null;
+            /** High */
+            high: number | null;
+            /** Low */
+            low: number | null;
+            /** Open */
+            open: number | null;
+            /** Poc */
+            poc: number | null;
+            /** Time */
+            time: string;
+            /** Vah */
+            vah: number | null;
+            /** Val */
+            val: number | null;
+            /** Volume */
+            volume: number | null;
+        };
         /** BtstRequest */
         BtstRequest: {
             /**
@@ -1304,6 +1363,27 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** Cross */
+        Cross: {
+            /** Close */
+            close: number | null;
+            /** Divergence */
+            divergence: boolean;
+            /** Go */
+            go: boolean;
+            /** Liquid */
+            liquid: boolean;
+            /** Setup Low */
+            setup_low: number | null;
+            /** Time */
+            time: string;
+            /** Vol Ratio */
+            vol_ratio: number | null;
+            /** Volume */
+            volume: boolean;
+            /** Vp Level */
+            vp_level: boolean;
+        };
         /** DailyBar */
         DailyBar: {
             /** Close */
@@ -1321,6 +1401,75 @@ export interface components {
             open: number;
             /** Volume */
             volume: number;
+        };
+        /** EmaVpCrossRequest */
+        EmaVpCrossRequest: {
+            /**
+             * Capital
+             * @default 1000000
+             */
+            capital: number;
+            /**
+             * Costs
+             * @default true
+             */
+            costs: boolean;
+            /** End Year */
+            end_year?: number | null;
+            /** Start Year */
+            start_year?: number | null;
+            /**
+             * Strategy Params
+             * @description Overrides of the strategy's params (blank: defaults)
+             */
+            strategy_params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Symbol
+             * @description NSE stock or ETF with stored daily bars
+             */
+            symbol: string;
+        };
+        /** EmaVpCrossResult */
+        EmaVpCrossResult: {
+            /** Bars */
+            bars: components["schemas"]["Bar"][];
+            /** Crosses */
+            crosses: components["schemas"]["Cross"][];
+            /** Equity */
+            equity: components["schemas"]["EquityRow"][];
+            /** First Day */
+            first_day: string | null;
+            /** Kind */
+            kind: string;
+            /** Last Day */
+            last_day: string | null;
+            /** Notes */
+            notes: string[];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Run Id */
+            run_id: string;
+            /** Summary */
+            summary: {
+                [key: string]: number | null;
+            };
+            /** Symbol */
+            symbol: string;
+            /** Trades */
+            trades: components["schemas"]["TradeRow"][];
+        };
+        /** EquityRow */
+        EquityRow: {
+            /** Drawdown Pct */
+            drawdown_pct: number;
+            /** Equity */
+            equity: number;
+            /** Time */
+            time: string;
         };
         /** EtfDetail */
         EtfDetail: {
@@ -2078,6 +2227,25 @@ export interface components {
              */
             symbols?: string[] | null;
         };
+        /** SymbolChoice */
+        SymbolChoice: {
+            /** First */
+            first: string | null;
+            /**
+             * Kind
+             * @description stock (NIFTY 500), etf, or other
+             */
+            kind: string;
+            /** Last */
+            last: string | null;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Symbol */
+            symbol: string;
+        };
         /** SymbolInfo */
         SymbolInfo: {
             /** First */
@@ -2116,6 +2284,27 @@ export interface components {
             units: number;
             /** Value */
             value: number;
+        };
+        /** TradeRow */
+        TradeRow: {
+            /** Entry Price */
+            entry_price: number | null;
+            /** Entry Time */
+            entry_time: string;
+            /** Exit Price */
+            exit_price: number | null;
+            /** Exit Reason */
+            exit_reason: string | null;
+            /** Exit Time */
+            exit_time: string | null;
+            /** Net Pnl */
+            net_pnl: number | null;
+            /** Outcome */
+            outcome: string | null;
+            /** Quantity */
+            quantity: number | null;
+            /** Return Pct */
+            return_pct: number | null;
         };
         /** TrendPlanRequest */
         TrendPlanRequest: {
@@ -2843,6 +3032,72 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_ema_vp_cross_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmaVpCrossRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmaVpCrossResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    symbols_ema_vp_cross_symbols_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SymbolChoice"][];
                 };
             };
             /** @description Validation Error */

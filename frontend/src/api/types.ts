@@ -284,3 +284,9 @@ export type VolumeSymbol = import('./schema').components['schemas']['SymbolInfo'
 export type VolumeProfileQuery = NonNullable<
   import('./schema').operations['profile_volume_profile_get']['parameters']['query']
 >
+
+/** EMA Cross + Volume page (services/ema_vp_cross.py). */
+export type EmaVpCrossRequest = import('./schema').components['schemas']['EmaVpCrossRequest']
+export type EmaVpCrossResult = import('./schema').components['schemas']['EmaVpCrossResult']
+export type EmaVpCross = import('./schema').components['schemas']['Cross']
+export type EmaVpSymbol = import('./schema').components['schemas']['SymbolChoice']

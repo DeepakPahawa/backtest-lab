@@ -41,6 +41,7 @@ machine output.
 | `rsi_ema_pullback` | yaml | 4H RSI crossing up from oversold while D1 EMA50 > EMA200 |
 | `any_instrument_trend` | yaml | Close-only D1 rule (EMA50 > EMA200, RSI crossing back up through 40); no volume/ATR, so it runs on stocks, indices, ETFs and NAV-only series. Pass several symbols to run a set: `strategy run any_instrument_trend RELIANCE NIFTYBEES "NIFTY 50"` |
 | `any_rsi_divergence` | yaml | **RSI Divergence**: a confirmed bullish RSI divergence (price lower low, RSI higher low; swing lows known `pivot_right` bars later), bought on a close above the prior high within `confirm_bars`; optional hidden divergence above EMA 100; ATR stop, R target, RSI > 70 exit, 40-bar time exit. Stocks and ETFs. Walk-forward 2010-2026: thin edge on NIFTY 50 (OOS PF ~1.1), none on NEXT 50 or ETFs; better used as a filter (below) |
+| `any_ema_vp_cross` | yaml | **EMA Cross + Volume Profile**: EMA 9/26 cross up whose setup (the `setup_bars` up to the cross) has a confirmed bullish RSI divergence (`use_div`), its low inside last month's Volume Profile value area (`use_vp`) and a bar with volume >= `vol_mult` x average; sell on the cross back down or the ATR stop. Its own page, *EMA Cross + Volume*, runs it on any stock or ETF and lists every cross with each check |
 
 Timeframes are 1H, 4H, 1D, 1W and 1M (`H1`, `H4`, `D1`, `W1`, `MN1` also parse). There is no
 2H timeframe, so the VWAP strategy runs on 1H or 4H.
@@ -237,6 +238,16 @@ where every ticked filter is true; its exits are unchanged. The catalogue is
 | Hidden bullish RSI divergence | `RSI_DIV().hidden_bull_age <= {within}` |
 | Any bullish RSI divergence | `RSI_DIV().bull_age <= {within} or RSI_DIV().hidden_bull_age <= {within}` |
 | No bearish RSI divergence | `not (RSI_DIV().bear_age <= {within})` |
+| Above EMA 200 | `close > EMA(200, close)` (ignores N) |
+| EMA 50/200 uptrend | `close > EMA(50, close) and EMA(50, close) > EMA(200, close)` (ignores N) |
+| Pullback to Volume Profile value | `lowest(low, {span}) <= VOLUME_PROFILE().poc and close > VOLUME_PROFILE().val` |
+| Volume Profile VAL reclaim | `lowest(low, {span}) < VOLUME_PROFILE().val and close > VOLUME_PROFILE().val` |
+| Below Volume Profile VAH | `close <= VOLUME_PROFILE().vah` (ignores N) |
+| Volume surge | `highest(volume / average(volume, 20)[1], {span}) >= 1.5` |
+
+`{span}` is N + 1 (the bars from N bars ago up to now). `VOLUME_PROFILE()` is the previous
+*completed* period's profile (a month on daily bars). A market filter (NIFTY above its average)
+needs another instrument, which a rule cannot read, so it is not a filter.
 
 **In a YAML strategy**: add the same expression to `entry_long` (or use it in `exit_long`, e.g.
 sell on `RSI_DIV().bear == 1`). `RSI_DIV(...)` takes `rsi_len`, `pivot_left`, `pivot_right`,

@@ -9,6 +9,12 @@ Rules:
 * Filters read only bars up to the signal bar (the RSI divergence ones use ``rsi_div``, whose
   swing points are known only ``pivot_right`` bars after the low), so no lookahead is added.
 * The same expression works inside a YAML strategy, e.g. ``"RSI_DIV().bull_age <= 10"``.
+* Trend filters (EMA) and ``below_vp_vah`` look only at the signal bar and ignore N.
+  Volume Profile filters use the previous *completed* period's POC / VAL / VAH, so the current
+  period's bars never feed the level. ``volume_surge`` compares each bar's volume with the
+  average of the 20 bars before it.
+* A market filter (NIFTY above its average) needs another instrument's bars, which a rule
+  expression cannot see, so it is not here.
 """
 
 from __future__ import annotations
@@ -26,10 +32,11 @@ class EntryFilter:
     title: str
     description: str
     rule: str
-    """Rule expression; ``{within}`` is replaced by the look-back in bars."""
+    """Rule expression; ``{within}`` is the look-back in bars, ``{span}`` is ``within + 1``
+    (the number of bars from N bars ago up to now, for ``highest`` / ``lowest``)."""
 
     def expression(self, within: int) -> str:
-        return self.rule.format(within=int(within))
+        return self.rule.format(within=int(within), span=int(within) + 1)
 
 
 FILTERS: dict[str, EntryFilter] = {
@@ -61,6 +68,50 @@ FILTERS: dict[str, EntryFilter] = {
             "Skip buys within N bars of a confirmed bearish RSI divergence "
             "(price higher high, RSI(14) lower high, first RSI high at or above 60).",
             "not (RSI_DIV().bear_age <= {within})",
+        ),
+        # Trend: which way to trade. These ignore N.
+        EntryFilter(
+            "above_ema200",
+            "Above EMA 200",
+            "Buy only when the close is above its 200-bar EMA (ignores N).",
+            "close > EMA(200, close)",
+        ),
+        EntryFilter(
+            "ema_uptrend",
+            "EMA 50/200 uptrend",
+            "Buy only when close > EMA 50 > EMA 200 (ignores N).",
+            "close > EMA(50, close) and EMA(50, close) > EMA(200, close)",
+        ),
+        # Location: buy at a level where volume traded. VOLUME_PROFILE() is the previous
+        # completed period's profile (month on daily bars), so it holds no current-period bars.
+        EntryFilter(
+            "vp_value_support",
+            "Pullback to Volume Profile value",
+            "Buy only if a low in the last N+1 bars touched the previous period's Volume Profile "
+            "POC (month on daily bars) and the close is still above its value-area low (VAL).",
+            "lowest(low, {span}) <= VOLUME_PROFILE().poc and close > VOLUME_PROFILE().val",
+        ),
+        EntryFilter(
+            "vp_val_reclaim",
+            "Volume Profile VAL reclaim",
+            "Buy only if a low in the last N+1 bars broke below the previous period's value-area "
+            "low (VAL) and the close is back above it: a failed breakdown.",
+            "lowest(low, {span}) < VOLUME_PROFILE().val and close > VOLUME_PROFILE().val",
+        ),
+        EntryFilter(
+            "below_vp_vah",
+            "Below Volume Profile VAH",
+            "Skip buys when the close is above the previous period's value-area high (VAH), "
+            "i.e. stretched above value (ignores N).",
+            "close <= VOLUME_PROFILE().vah",
+        ),
+        # Participation: real buying behind the signal.
+        EntryFilter(
+            "volume_surge",
+            "Volume surge",
+            "Buy only if volume on one of the last N+1 bars was at least 1.5x its prior 20-bar "
+            "average.",
+            "highest(volume / average(volume, 20)[1], {span}) >= 1.5",
         ),
     )
 }

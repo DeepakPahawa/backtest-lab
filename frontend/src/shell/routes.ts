@@ -72,6 +72,16 @@ export const ROUTES: Route[] = [
       'The ETF trend plan strategy on the NIFTY 500 stocks with the Nifty 50 above its SMA: which sectors it works in, income by month and year, and every signal taken or missed.',
   },
   {
+    id: 'ema-vp-cross',
+    path: '/ema-vp-cross',
+    group: 'backtests',
+    name: 'EMA Cross + Volume',
+    scope: 'One stock or ETF',
+    title: 'EMA Cross + Volume',
+    blurb:
+      "EMA 9/26 cross up out of a high-volume level: last month's Volume Profile value area, heavy volume and a bullish RSI divergence just before the cross. Every cross with each check, the trades and the fund, for any stock or ETF.",
+  },
+  {
     id: 'watch-alerts',
     path: '/watch-alerts',
     group: 'alerts',

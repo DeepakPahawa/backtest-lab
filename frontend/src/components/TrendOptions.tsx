@@ -13,7 +13,7 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
   )
 }
 
-function ParamInput({
+export function ParamInput({
   name,
   schema,
   value,

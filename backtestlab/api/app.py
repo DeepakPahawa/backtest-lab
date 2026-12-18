@@ -18,6 +18,7 @@ from backtestlab.api.routes import (
     btst,
     catalog,
     data,
+    ema_vp_cross,
     etf_detail,
     etf_topn,
     etf_trend_plan,
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
         etf_trend_plan,
         stock_trend_plan,
         volume_profile,
+        ema_vp_cross,
         jobs,
         live,
     ):

@@ -251,3 +251,26 @@ def test_volume_profile_symbols_and_profile(api: Api) -> None:
     assert (
         api.client.get("/volume-profile", params={"symbol": "TCS", "count": 0}).status_code == 422
     )
+
+
+def test_ema_vp_cross_page(api: Api) -> None:
+    syms = {s["symbol"]: s for s in api.client.get("/ema-vp-cross/symbols").json()}
+    assert set(syms) >= {"TCS", "INFY"}
+    loose = {"min_turnover": 0, "min_price": 0, "os_level": 100, "use_div": 0, "vol_mult": 0}
+    r = api.client.post(
+        "/ema-vp-cross", json={"symbol": "tcs", "strategy_params": loose, "start_year": 2023}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["symbol"] == "TCS"
+    assert body["first_day"] >= "2023-01-01"
+    assert body["bars"]
+    assert body["crosses"]
+    assert {"ema_fast", "ema_slow", "poc", "val", "vah"} <= set(body["bars"][0])
+    assert int(body["summary"]["trades"]) == len(body["trades"])
+    go = [c["time"] for c in body["crosses"] if c["go"]]
+    # each trade is entered at the open after a "go" cross
+    assert all(any(g < t["entry_time"] for g in go) for t in body["trades"])
+    assert api.client.post("/ema-vp-cross", json={"symbol": "NOPE"}).status_code == 404
+    bad = {"symbol": "TCS", "strategy_params": {"fast": 1}}
+    assert api.client.post("/ema-vp-cross", json=bad).status_code == 422

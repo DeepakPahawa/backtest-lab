@@ -197,6 +197,139 @@
         "title": "BacktestRequest",
         "type": "object"
       },
+      "Bar": {
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "ema_fast": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ema Fast"
+          },
+          "ema_slow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ema Slow"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "poc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poc"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "vah": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vah"
+          },
+          "val": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "ema_fast",
+          "ema_slow",
+          "poc",
+          "val",
+          "vah"
+        ],
+        "title": "Bar",
+        "type": "object"
+      },
       "BtstRequest": {
         "additionalProperties": false,
         "properties": {
@@ -422,6 +555,80 @@
         "title": "CostsIn",
         "type": "object"
       },
+      "Cross": {
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "divergence": {
+            "title": "Divergence",
+            "type": "boolean"
+          },
+          "go": {
+            "title": "Go",
+            "type": "boolean"
+          },
+          "liquid": {
+            "title": "Liquid",
+            "type": "boolean"
+          },
+          "setup_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Low"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "vol_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vol Ratio"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "boolean"
+          },
+          "vp_level": {
+            "title": "Vp Level",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "time",
+          "close",
+          "setup_low",
+          "vol_ratio",
+          "divergence",
+          "vp_level",
+          "volume",
+          "liquid",
+          "go"
+        ],
+        "title": "Cross",
+        "type": "object"
+      },
       "DailyBar": {
         "properties": {
           "close": {
@@ -459,6 +666,196 @@
           "volume"
         ],
         "title": "DailyBar",
+        "type": "object"
+      },
+      "EmaVpCrossRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "capital": {
+            "default": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Capital",
+            "type": "number"
+          },
+          "costs": {
+            "default": true,
+            "title": "Costs",
+            "type": "boolean"
+          },
+          "end_year": {
+            "anyOf": [
+              {
+                "maximum": 2100.0,
+                "minimum": 1990.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Year"
+          },
+          "start_year": {
+            "anyOf": [
+              {
+                "maximum": 2100.0,
+                "minimum": 1990.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Year"
+          },
+          "strategy_params": {
+            "additionalProperties": true,
+            "description": "Overrides of the strategy's params (blank: defaults)",
+            "title": "Strategy Params",
+            "type": "object"
+          },
+          "symbol": {
+            "description": "NSE stock or ETF with stored daily bars",
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "EmaVpCrossRequest",
+        "type": "object"
+      },
+      "EmaVpCrossResult": {
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/Bar"
+            },
+            "title": "Bars",
+            "type": "array"
+          },
+          "crosses": {
+            "items": {
+              "$ref": "#/components/schemas/Cross"
+            },
+            "title": "Crosses",
+            "type": "array"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/EquityRow"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Summary",
+            "type": "object"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/TradeRow"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind",
+          "run_id",
+          "first_day",
+          "last_day",
+          "params",
+          "summary",
+          "bars",
+          "crosses",
+          "trades",
+          "equity",
+          "notes"
+        ],
+        "title": "EmaVpCrossResult",
+        "type": "object"
+      },
+      "EquityRow": {
+        "properties": {
+          "drawdown_pct": {
+            "title": "Drawdown Pct",
+            "type": "number"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "number"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "equity",
+          "drawdown_pct"
+        ],
+        "title": "EquityRow",
         "type": "object"
       },
       "EtfDetail": {
@@ -2272,6 +2669,56 @@
         "title": "StockTrendPlanRequest",
         "type": "object"
       },
+      "SymbolChoice": {
+        "properties": {
+          "first": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "kind": {
+            "description": "stock (NIFTY 500), etf, or other",
+            "title": "Kind",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind",
+          "first",
+          "last"
+        ],
+        "title": "SymbolChoice",
+        "type": "object"
+      },
       "SymbolInfo": {
         "properties": {
           "first": {
@@ -2409,6 +2856,115 @@
           "breakeven_pct"
         ],
         "title": "Ticket",
+        "type": "object"
+      },
+      "TradeRow": {
+        "properties": {
+          "entry_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Price"
+          },
+          "entry_time": {
+            "title": "Entry Time",
+            "type": "string"
+          },
+          "exit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Price"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "exit_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Time"
+          },
+          "net_pnl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Pnl"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Pct"
+          }
+        },
+        "required": [
+          "entry_time",
+          "entry_price",
+          "exit_time",
+          "exit_price",
+          "quantity",
+          "net_pnl",
+          "return_pct",
+          "exit_reason",
+          "outcome"
+        ],
+        "title": "TradeRow",
         "type": "object"
       },
       "TrendPlanRequest": {
@@ -3952,6 +4508,118 @@
         "summary": "Kite session, instrument master, stored series, fetch jobs",
         "tags": [
           "data"
+        ]
+      }
+    },
+    "/ema-vp-cross": {
+      "post": {
+        "operationId": "run_ema_vp_cross_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmaVpCrossRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmaVpCrossResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Backtest EMA 9/26 cross + RSI divergence + Volume Profile on one symbol",
+        "tags": [
+          "ema-vp-cross"
+        ]
+      }
+    },
+    "/ema-vp-cross/symbols": {
+      "get": {
+        "operationId": "symbols_ema_vp_cross_symbols_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SymbolChoice"
+                  },
+                  "title": "Response Symbols Ema Vp Cross Symbols Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "NSE stocks and ETFs with stored daily bars",
+        "tags": [
+          "ema-vp-cross"
         ]
       }
     },

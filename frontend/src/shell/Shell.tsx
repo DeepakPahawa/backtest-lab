@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Route as RouterRoute, Routes, useLocation } from 'react-router'
+import EmaVpCross from '../pages/EmaVpCross'
 import EtfDetail from '../pages/EtfDetail'
 import EtfTrendPlan from '../pages/EtfTrendPlan'
 import StockTrendPlan from '../pages/StockTrendPlan'
@@ -31,6 +32,7 @@ const PAGES: Record<string, ReactNode> = {
   'etf-detail': <EtfDetail />,
   'watch-alerts': <WatchAlerts />,
   'volume-profile': <VolumeProfile />,
+  'ema-vp-cross': <EmaVpCross />,
 }
 
 function readRail(): boolean {
