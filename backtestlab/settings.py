@@ -52,6 +52,25 @@ class ScheduleSettings(BaseModel):
     )
     options_expiries: int = Field(default=2, ge=1, le=12)
     options_interval: str = "minute"
+    trend_alerts: bool = False
+    """Run the ETF Trend Plan alerts: scan your selected ETFs for today's signal and message
+    the result on Telegram (``LIVE__TELEGRAM_BOT_TOKEN`` / ``LIVE__TELEGRAM_CHAT_ID``, login
+    link from ``LIVE__PUBLIC_URL``). Read-only: no orders."""
+    trend_scan_from: str = Field(default="15:00", pattern=r"^\d{2}:\d{2}$")
+    trend_scan_until: str = Field(default="15:10", pattern=r"^\d{2}:\d{2}$")
+    trend_scan_minutes: int = Field(default=5, ge=1, le=240)
+    """Scans run this often between ``from`` and ``until`` (default 15:00 to 15:10, every 5
+    minutes, the window before the close in which you decide); each one only messages ETFs that
+    newly triggered. A scan skipped for lack of a login is retried."""
+    trend_final_time: str = Field(default="15:15", pattern=r"^\d{2}:\d{2}$")
+    """The summary scan: the full list is sent even when nothing fired. Before 15:30 it is
+    labelled provisional (the close can still change it); from 15:30 on, confirmed."""
+    trend_open_browser: bool = True
+    """At a login reminder, also open Zerodha's login page in the browser of the machine the
+    scheduler runs on. Only when ``LIVE__PUBLIC_URL`` is a local address (localhost): a link
+    meant for your phone cannot be opened by the Mac."""
+    trend_rsi_min: float = Field(default=50.0, ge=0, le=100)
+    trend_nifty_sma: int = Field(default=50, ge=2, le=400)
     retries: int = Field(default=4, ge=0, le=48)
     """Extra attempts per job per day (e.g. when no Kite session is cached yet)."""
     retry_minutes: int = Field(default=15, ge=1, le=720)

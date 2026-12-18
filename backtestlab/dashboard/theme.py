@@ -93,6 +93,8 @@ table.bl .dim {{ color: {MUTED}; }}
   font-weight: 700; border: 1px solid; }}
 .chip.TARGET {{ color: {EMERALD}; background: {EMERALD}1a; border-color: {EMERALD}66; }}
 .chip.OPEN {{ color: {AMBER}; background: {AMBER}1a; border-color: {AMBER}66; }}
+.chip.WIN {{ color: {EMERALD}; background: {EMERALD}1a; border-color: {EMERALD}66; }}
+.chip.LOSS {{ color: {ROSE}; background: {ROSE}1a; border-color: {ROSE}66; }}
 .chip.SKIPPED {{ color: {MUTED}; background: {SURFACE_2}; border-color: {BORDER}; }}
 .bl-sec {{ display: flex; align-items: center; gap: 10px; margin: 26px 0 6px; font-size: 1.1rem;
   font-weight: 700; }}

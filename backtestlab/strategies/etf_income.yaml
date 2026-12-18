@@ -1,0 +1,31 @@
+# ETF Income: buy a fresh EMA 9/26 uptrend while RSI(14) > 50, sell at a fixed +target %, no stop.
+# One strategy for every "+N% target" variant: the old ema_rsi_cross (2%), etf_ema_rsi_5pct
+# (live, 5%) and etf_ema_rsi_nifty_sma (5% + Nifty filter) were this same rule, so they are
+# aliases of it now. Change `target_pct` instead of copying the file.
+# Target: the "ETF Trend Plan" / "Stock Trend Plan" pages pass their own +target % and that wins.
+# When none is passed, the plan uses this strategy's `target_pct` param (default 5), which is
+# also the exit of a plain `strategy run`.
+# The Nifty-above-its-SMA market filter is applied by the ETF / Stock Trend Plan services (it
+# needs a second instrument), and the live engine places the target as a Kite GTT sell.
+# Indicators are SMA-seeded EMA and Wilder RSI.
+#   backtestlab strategy run etf_income NIFTYBEES BANKBEES GOLDBEES --tf D1
+name: etf_income
+title: ETF Income
+family: etf_income
+aliases: [ema_rsi_cross, etf_ema_rsi_5pct, etf_ema_rsi_nifty_sma]
+version: 2.0.0
+description: ETF Income - EMA 9/26 cross up with RSI(14) > 50; sell at a +target % (default 5), no stop.
+timeframe: D1
+params:
+  fast: {default: 9, min: 5, max: 20, step: 1, description: Fast EMA length}
+  slow: {default: 26, min: 15, max: 60, step: 1, description: Slow EMA length}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  rsi_min: {default: 50, min: 10, max: 70, step: 1, description: RSI must be above this}
+  target_pct: {default: 5, min: 1, max: 10, step: 0.5, description: Sell at +this % from the entry}
+entry_long:
+  all:
+    - "crossover(EMA(fast, close), EMA(slow, close))"
+    - "RSI(rsi_len, close) > rsi_min"
+exit:
+  target: { pct: target_pct }
+execution: same

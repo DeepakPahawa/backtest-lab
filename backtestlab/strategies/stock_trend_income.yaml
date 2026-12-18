@@ -1,0 +1,47 @@
+# Stock Trend Income: long-only trend-following breakout for liquid NSE stocks (daily bars).
+#
+# Idea: buy a stock that is already in a confirmed uptrend (close > SMA 50 > SMA 200, positive
+# 6-month momentum) the day it closes above its 55-day high on heavy volume. Risk is set before
+# entry: an initial stop `stop_atr` x ATR below the entry, then a trailing stop `trail_atr` x ATR
+# below the best price since entry that only ever moves up. A close under the 50-day EMA, or
+# `time_exit_bars` bars, also exits. Winners run (no target); the edge is the payoff ratio.
+#
+# Liquidity guard (stocks can gap to zero): average traded value must exceed `min_turnover` and
+# the price `min_price`. Position sizing, the market-regime filter (Nifty 500 above its 200-day
+# SMA) and the universe (Nifty 200/500, no ASM/GSM stocks) need other instruments or the
+# portfolio, so they are applied by the Stock Trend Plan service / the position sizer, not here.
+# Size so a stop-out costs ~0.5-1% of capital: qty = capital x risk% / (entry - stop).
+#   backtestlab strategy run stock_trend_income RELIANCE TCS HDFCBANK --tf D1
+name: stock_trend_income
+title: Stock Trend Income
+family: stock_trend_income
+version: 1.0.0
+description: Stock Trend Income - 55-day-high breakout on volume inside an SMA 50/200 uptrend; ATR stop, ATR trail.
+timeframe: D1
+params:
+  trend_fast: {default: 50, min: 20, max: 100, step: 10, description: Fast SMA of the trend filter}
+  trend_slow: {default: 200, min: 100, max: 300, step: 50, description: Slow SMA of the trend filter}
+  mom_len: {default: 126, min: 63, max: 252, step: 21, description: Momentum look-back in bars (126 = about 6 months)}
+  breakout_len: {default: 55, min: 20, max: 120, step: 5, description: Close above the prior N-bar high}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume / turnover length}
+  vol_mult: {default: 1.5, min: 1.0, max: 3.0, step: 0.25, description: Breakout volume vs its average}
+  min_turnover: {default: 100000000, min: 20000000, max: 500000000, step: 20000000, description: Min average daily traded value in INR (1e8 = 10 crore)}
+  min_price: {default: 50, min: 10, max: 500, step: 10, description: Skip stocks priced below this INR}
+  exit_ema: {default: 50, min: 20, max: 100, step: 10, description: Exit on a close below this EMA}
+  stop_atr: {default: 2.5, min: 1.5, max: 4.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+  trail_atr: {default: 3.0, min: 2.0, max: 5.0, step: 0.5, description: Trailing stop in ATR(14) multiples}
+entry_long:
+  all:
+    - "close > SMA(trend_fast, close)"
+    - "SMA(trend_fast, close) > SMA(trend_slow, close)"
+    - "pct_change(close, mom_len) > 0"
+    - "close > highest(high, breakout_len)[1]"
+    - "volume > vol_mult * average(volume, vol_len)"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+exit_long: "close < EMA(exit_ema, close)"
+exit:
+  stop_loss: { atr: stop_atr }
+  trailing_stop: { atr: trail_atr }
+  time_exit_bars: 120
+execution: same

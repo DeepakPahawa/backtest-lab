@@ -1,0 +1,157 @@
+@import 'tailwindcss';
+
+/*
+ * Design (shared with fii-tracker): neel (indigo) sidebar, marigold for "you are here", cool
+ * paper for data. Light and dark themes are token sets on :root; components use only the
+ * semantic Tailwind colours from @theme below (bg-surface, text-ink-2, text-gain, ...), never
+ * raw hex, so both themes stay correct.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #eceef3;
+  --border: #dfe2ea;
+  --border-strong: #c9cdd9;
+  --ink: #1a1d2b;
+  --ink-2: #4a4f63;
+  --ink-3: #6b7085;
+  --ink-4: #9a9eb0;
+  --accent: #2b3a8c;
+  --on-accent: #ffffff;
+  --marigold: #f0a92a;
+
+  /* Profit / loss / skipped-or-warning, each with a faint wash for row and badge fills. */
+  --gain: #17845a;
+  --gain-soft: #e7f4ed;
+  --loss: #c2412d;
+  --loss-soft: #fbebe8;
+  --warn: #b9760b;
+  --warn-soft: #fdf2dc;
+  --info: #2569b0;
+
+  --chart-grid: #e3e6ee;
+  --chart-axis: #7a7f93;
+  --chart-tip: #ffffff;
+
+  /* Sidebar stays neel in both themes. */
+  --nav: #1b2350;
+  --nav-2: #232c60;
+  --nav-line: #313b74;
+  --nav-ink: #eef0fa;
+  --nav-ink-2: #a9b0d4;
+  --nav-ink-3: #7c84b3;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f1220;
+  --surface: #161a2c;
+  --surface-2: #1e2338;
+  --border: #272d47;
+  --border-strong: #353c5c;
+  --ink: #eceef6;
+  --ink-2: #b8bcd0;
+  --ink-3: #8b90a8;
+  --ink-4: #636884;
+  --accent: #9aa8f2;
+  --on-accent: #10142a;
+
+  --gain: #46d08e;
+  --gain-soft: #0c2a1e;
+  --loss: #ef7b68;
+  --loss-soft: #34140f;
+  --warn: #f3b54a;
+  --warn-soft: #33250a;
+  --info: #6cadf0;
+
+  --chart-grid: #262b44;
+  --chart-axis: #8b90a8;
+  --chart-tip: #1b2036;
+
+  --nav: #12173a;
+  --nav-2: #1b2150;
+  --nav-line: #283066;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-marigold: var(--marigold);
+  --color-gain: var(--gain);
+  --color-gain-soft: var(--gain-soft);
+  --color-loss: var(--loss);
+  --color-loss-soft: var(--loss-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-info: var(--info);
+  --color-nav: var(--nav);
+  --color-nav-2: var(--nav-2);
+  --color-nav-line: var(--nav-line);
+  --color-nav-ink: var(--nav-ink);
+  --color-nav-ink-2: var(--nav-ink-2);
+  --color-nav-ink-3: var(--nav-ink-3);
+
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'Bricolage Grotesque', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: 'tnum' 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--marigold);
+  outline-offset: 2px;
+}
+
+/* Recharts tooltips follow the theme. */
+.recharts-default-tooltip {
+  background: var(--chart-tip) !important;
+  border-color: var(--border-strong) !important;
+  border-radius: 8px;
+  color: var(--ink);
+}
+
+/* Sidebar: a quiet scroll area that never shows a light scrollbar on indigo. */
+.nav-scroll {
+  scrollbar-color: var(--nav-line) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

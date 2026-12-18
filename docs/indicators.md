@@ -1,6 +1,8 @@
 # Indicators
 
-Built in: `sma`, `ema`, `rsi`, `vwap`, `atr`. List them with their params:
+Built in: `sma`, `ema`, `rsi`, `vwap`, `atr`, `fvg` (Fair Value Gap with optional displacement / body-share / break-of-structure filters,
+50% line `bull_mid` and first-retest flag `bull_fresh`; exact rules in the docstring of
+`indicators/fvg.py`). List them with their params:
 
 ```bash
 backtestlab indicators list
@@ -113,3 +115,21 @@ and params. Each entry also stores a fingerprint of its input bars, so changed o
 data is recomputed rather than served stale. Symbol and timeframe come from
 `bars.attrs` (set by `SeriesLoader`). Pass one to `MultiTimeframeFeed(..., cache=cache)` or
 `compute_indicators(frame, reqs, cache)` to share work across strategies and sweeps.
+
+## Volume Profile: POC and value area
+
+`volume_profile` gives, on every bar, the **previous completed** period's `poc` (price row with
+the most volume), `vah` and `val` (value area high / low, `value_area_pct` = 70% of the volume
+around the POC). Params: `period` (`auto` = day intraday, month on 1D, quarter on 1W, year on
+1M), `rows` (24), `value_area_pct` (70). Each bar's volume is spread over its own high-low
+range, so intraday bars give a far more accurate profile than daily ones. The first two periods
+of the input are NaN (the first may be partial). Rules in `indicators/volume_profile.py`.
+
+```bash
+backtestlab indicators compute NIFTYBEES 1H VOLUME_PROFILE --period day --rows 40
+```
+
+The **Volume Profile** page in the React app (`/volume-profile`, API `GET /volume-profile`)
+shows the profiles of the last N days / weeks / months of one symbol, each built from the
+finest stored bars that cover all its days (5min, then 1H, then 1D), and the latest complete
+period's levels against the last close. Rules in `services/volume_profile.py`.

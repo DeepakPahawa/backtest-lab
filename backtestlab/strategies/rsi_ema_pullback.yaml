@@ -2,6 +2,8 @@
 # is discovered like a .py strategy. Expressions use a safe parser (never eval); see
 # docs/strategies.md for the functions, [D1] timeframe suffix and [n] bars-ago syntax.
 name: rsi_ema_pullback
+title: RSI EMA Pullback
+family: rsi_ema_pullback
 description: 4H RSI recovering from oversold while the daily 50 EMA is above the 200 EMA.
 timeframe: H4
 confirm_timeframes: [D1]

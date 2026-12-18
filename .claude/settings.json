@@ -24,7 +24,21 @@
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
-      "Bash(git show:*)"
+      "Bash(git show:*)",
+      "Bash(npm --prefix frontend run:*)",
+      "Bash(npm run typecheck:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run test:*)",
+      "Bash(npm run check:*)",
+      "Bash(npm run format:*)",
+      "Bash(npm run api:types)",
+      "Bash(make api-types)",
+      "Bash(make web-check)",
+      "Bash(npx tsc:*)",
+      "Bash(npx vitest:*)",
+      "Bash(npx prettier:*)",
+      "Bash(npx oxlint:*)",
+      "Bash(uv run python scripts/vendor_history.py validate:*)"
     ],
     "ask": [
       "Bash(git push:*)",
@@ -34,7 +48,10 @@
       "Bash(uv add:*)",
       "Bash(uv remove:*)",
       "Bash(uv run backtestlab data:*)",
-      "Bash(uv run backtestlab results delete:*)"
+      "Bash(uv run backtestlab results delete:*)",
+      "Bash(npm install:*)",
+      "Bash(npm uninstall:*)",
+      "Bash(uv run python scripts/vendor_history.py fetch:*)"
     ],
     "deny": [
       "Read(./.env)",
@@ -43,25 +60,65 @@
       "Read(./backtestlab/tests/golden/data/**)",
       "Edit(./backtestlab/tests/golden/data/**)",
       "Read(./uv.lock)",
-      "Read(./.coverage)"
+      "Read(./.coverage)",
+      "Read(./frontend/package-lock.json)",
+      "Read(./frontend/node_modules/**)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard_bash.sh", "timeout": 5 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard_bash.sh",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post_edit.sh", "timeout": 20 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post_edit.sh",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check_strategy.sh",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/validate_fetch.sh",
+            "timeout": 180
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_typecheck.sh", "timeout": 60 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_typecheck.sh",
+            "timeout": 60
+          }
+        ]
       }
     ]
   }

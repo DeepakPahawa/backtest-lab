@@ -6,7 +6,7 @@ from datetime import date
 from html import escape
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from backtestlab.api.routes.deps import Jobs, submit
@@ -14,6 +14,7 @@ from backtestlab.api.schemas import InstrumentsSyncRequest, Job, KiteSessionRequ
 from backtestlab.core.enums import Exchange
 from backtestlab.services import data as svc
 from backtestlab.services.common import ServiceError
+from backtestlab.services.etf_trend_alerts import after_login
 
 router = APIRouter(tags=["data"])
 
@@ -53,13 +54,17 @@ def kite_login() -> RedirectResponse:
     summary="Redirect target of the Kite login (set it as your app's redirect URL)",
 )
 def kite_callback(
-    request: Request, request_token: str | None = None, status: str | None = None
+    request: Request,
+    background: BackgroundTasks,
+    request_token: str | None = None,
+    status: str | None = None,
 ) -> HTMLResponse:
     if not request_token or status not in (None, "success"):
         raise ServiceError("Kite did not return a request_token; log in again.", 400)
     # the whole query, so the login's ``state`` is checked against the one handed out
     st = svc.kite_complete_login(f"?{request.url.query}", require_state=True)
     who = escape(str(st.get("user_id") or ""))
+    background.add_task(after_login)  # Telegram confirmation + an immediate ETF scan (if enabled)
     return HTMLResponse(
         f"<h3>Logged in to Kite {who}</h3>"
         "<p>You can close this tab and return to the dashboard.</p>"

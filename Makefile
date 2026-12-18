@@ -1,5 +1,5 @@
 .PHONY: help install lint format typecheck test cov golden golden-update bench check ci \
-        up down logs sample docker-build clean
+        up down logs sample docker-build clean api-types web-install web-dev web-check check-all
 
 help:  ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -36,6 +36,8 @@ bench:  ## 500 stocks x 1D x 10y backtest on synthetic data (parallel); see docs
 
 check: lint typecheck test  ## what CI runs, minus coverage
 
+check-all: check web-check  ## backend + frontend gates
+
 ci: lint typecheck cov  ## exactly what CI runs
 
 up:  ## build and start API, dashboard, scheduler and Postgres
@@ -50,6 +52,19 @@ logs:  ## follow container logs
 
 sample:  ## load synthetic demo data into the local store
 	uv run backtestlab sample load
+
+api-types:  ## export OpenAPI to frontend/openapi.json and regenerate the TS client types
+	uv run python scripts/export_openapi.py
+	npm --prefix frontend run api:types
+
+web-install:  ## install the React app's dependencies (frontend/)
+	npm --prefix frontend ci
+
+web-dev:  ## React dev server on :5173 (needs the API on :8000)
+	npm --prefix frontend run dev
+
+web-check:  ## frontend: tsc, oxlint, prettier, vitest
+	npm --prefix frontend run check
 
 docker-build:
 	docker compose build

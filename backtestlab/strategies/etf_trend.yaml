@@ -1,0 +1,23 @@
+# ETF Trend: ride the EMA 9/26 trend and sell when it ends. Same entry as ETF Income, but the
+# exit is the trend itself (EMA 9 crosses back below EMA 26): no target, no stop. Used by the
+# "ETF Top-N ETFs by traded value" study (dashboard page "ETF Top-N").
+# Indicators are SMA-seeded EMA and Wilder RSI.
+#   backtestlab strategy run etf_trend NIFTYBEES BANKBEES GOLDBEES --tf D1
+name: etf_trend
+title: ETF Trend
+family: etf_trend
+aliases: [etf_ema_rsi_trend]
+version: 2.0.0
+description: ETF Trend - EMA 9/26 cross up with RSI(14) > 50; sell when EMA 9 crosses back below EMA 26.
+timeframe: D1
+params:
+  fast: {default: 9, min: 5, max: 20, step: 1, description: Fast EMA length}
+  slow: {default: 26, min: 15, max: 60, step: 1, description: Slow EMA length}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  rsi_min: {default: 50, min: 40, max: 60, step: 5, description: RSI must be above this}
+entry_long:
+  all:
+    - "crossover(EMA(fast, close), EMA(slow, close))"
+    - "RSI(rsi_len, close) > rsi_min"
+exit_long: "crossunder(EMA(fast, close), EMA(slow, close))"
+execution: same

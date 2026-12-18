@@ -12,6 +12,17 @@ that day (``close x volume``); what does not fit stays in cash. ``tax_pct`` of e
 year's net profit (by sell date, after losses carried forward from earlier years) is paid out
 of the pool when the year ends.
 
+``exit_mode="intraday"`` replaces the next-open sale with a target / stop loss on the morning
+after: from 9:15 the position is sold at ``target_pct`` above or ``stop_pct`` below the buy
+price, whichever its 5-minute bars reach first (a bar that opens beyond a level fills at its
+open; a bar that touches both counts as the stop), else at the ``exit_by`` price. Trades with
+no stored 5-minute bars for that morning keep the next-open sale and are counted.
+
+``exit_mode="next_day"`` holds through the whole next session using its daily bar: sold at the
+target or stop if the day's high / low reaches it (at the open if it opens beyond one), else at
+the day's close. A daily bar cannot say which came first when it reaches both, so that counts as
+the stop (``BOTH``); with no stop loss the daily bar is exact.
+
 ``reality_check`` replays the same trades step by step from the frictionless ideal to the
 settings asked for, so the effect of each assumption is visible.
 
@@ -26,17 +37,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backtestlab.core.timeframe import Timeframe
 from backtestlab.services.common import NotFoundError, clean, get_ctx, records
 from backtestlab.services.results import open_store, resolve_run
 from backtestlab.services.universes import sector_map
 
 STRATEGY = "btst_momentum"
+OPEN_MINUTE = 9 * 60 + 15
+BAR_MINUTES = 5
+SESSION_BARS = 75  # 09:15 .. 15:25 bar starts
 
 
 class BtstRequest(BaseModel):
@@ -53,6 +68,10 @@ class BtstRequest(BaseModel):
     )
     slippage_pct: float = Field(default=0.1, ge=0, le=5, description="Per side, % of price.")
     tax_pct: float = Field(default=20.0, ge=0, le=60, description="On each year's net profit.")
+    exit_mode: Literal["next_open", "intraday", "next_day"] = "next_open"
+    target_pct: float | None = Field(default=1.0, gt=0, le=50, description="Morning / next-day.")
+    stop_pct: float | None = Field(default=1.0, gt=0, le=50, description="Morning / next-day.")
+    exit_by: str = Field(default="10:00", description="Intraday exit: sell at this time, HH:MM.")
     start: date | None = None
     end: date | None = None
     exclude_symbols: list[str] = Field(default_factory=list)
@@ -64,6 +83,19 @@ class BtstRequest(BaseModel):
     min_trades: int = Field(
         default=10, ge=1, description="Only stocks with at least this many trades are judged."
     )
+
+    @field_validator("exit_by")
+    @classmethod
+    def _exit_by(cls, v: str) -> str:
+        hh, mm = (int(x) for x in v.split(":"))
+        minutes = hh * 60 + mm - OPEN_MINUTE
+        if not (BAR_MINUTES <= minutes <= SESSION_BARS * BAR_MINUTES) or minutes % BAR_MINUTES:
+            raise ValueError("exit_by must be a 5-minute mark from 09:20 to 15:30")
+        return f"{hh:02d}:{mm:02d}"
+
+    def exit_bars(self) -> int:
+        hh, mm = (int(x) for x in self.exit_by.split(":"))
+        return (hh * 60 + mm - OPEN_MINUTE) // BAR_MINUTES
 
 
 @dataclass(frozen=True)
@@ -139,12 +171,179 @@ def _load(rid: str) -> pd.DataFrame:
     )
     out["sector"] = [sector(s, i) for s, i in zip(out["symbol"], out["industry"], strict=True)]
     out = out.merge(_turnover(sorted(out["symbol"].unique())), on=["symbol", "date"], how="left")
-    return out.sort_values(["date", "symbol"]).reset_index(drop=True)
+    out = out.sort_values(["date", "symbol"]).reset_index(drop=True)
+    out["tid"] = np.arange(len(out))
+    out["cost_pct"] = out["gap"] - out["net_ret"]  # charges as % of the buy value
+    return out
 
 
 def load_trades(run_id: str | None) -> tuple[str, pd.DataFrame]:
     rid = resolve_run(open_store(), run_id) if run_id else _latest_run()
     return rid, _load(rid).copy()
+
+
+def _intraday_version() -> tuple[int, int]:
+    row = (
+        get_ctx()
+        .store.meta.conn.execute(
+            "SELECT count(*), coalesce(sum(rows), 0) FROM series WHERE timeframe = ?",
+            (Timeframe.M5.value,),
+        )
+        .fetchone()
+    )
+    return int(row[0]), int(row[1])
+
+
+@lru_cache(maxsize=2)
+def _mornings(rid: str, version: tuple[int, int]) -> np.ndarray:
+    """5-minute OHLC of each trade's exit session: shape (4, trades, 75), NaN where missing."""
+    t = _load(rid)
+    arr = np.full((4, len(t), SESSION_BARS), np.nan)
+    if version[0] == 0:
+        return arr
+    con = get_ctx().store.duckdb()
+    wanted = t[["tid", "symbol", "exit_date"]].copy()
+    wanted["d"] = wanted["exit_date"].dt.date
+    con.register("wanted", wanted[["tid", "symbol", "d"]])
+    bars = con.execute(
+        "SELECT w.tid, (date_part('hour', c.timestamp) * 60 + date_part('minute', c.timestamp)"
+        f" - {OPEN_MINUTE}) // {BAR_MINUTES} AS bar, c.open, c.high, c.low, c.close "
+        "FROM candles c JOIN wanted w ON c.symbol = w.symbol "
+        "AND CAST(c.timestamp AS DATE) = w.d "
+        "WHERE c.exchange = 'NSE' AND c.segment = 'EQUITY' "
+        f"AND c.timeframe = '{Timeframe.M5.value}'"
+    ).df()
+    bars = bars[(bars["bar"] >= 0) & (bars["bar"] < SESSION_BARS)]
+    rows, cols = bars["tid"].to_numpy(int), bars["bar"].to_numpy(int)
+    for k, col in enumerate(("open", "high", "low", "close")):
+        arr[k, rows, cols] = bars[col].to_numpy(float)
+    return arr
+
+
+def intraday_exit(
+    entry: np.ndarray,
+    bars: np.ndarray,
+    n_bars: int,
+    target_pct: float | None,
+    stop_pct: float | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exit price and reason (TARGET / STOP / TIME / NO_DATA) per trade, from 5-minute bars.
+
+    ``bars`` is (4, trades, 75) open/high/low/close from 09:15. Bars are walked in order; a bar
+    opening beyond a level fills at its open, a bar touching both levels counts as the stop.
+    Otherwise the trade is sold at the last close at or before bar ``n_bars - 1``.
+    """
+    o, h, lo, c = (bars[k, :, :n_bars] for k in range(4))
+    n = len(entry)
+    tgt = entry * (1 + target_pct / 100) if target_pct else np.full(n, np.inf)
+    stp = entry * (1 - stop_pct / 100) if stop_pct else np.full(n, -np.inf)
+    price = np.full(n, np.nan)
+    reason = np.full(n, "", dtype=object)
+    open_ = np.ones(n, dtype=bool)
+    for j in range(n_bars):
+        live = open_ & ~np.isnan(c[:, j])
+        if not live.any():
+            continue
+        oj, hj, lj = o[:, j], h[:, j], lo[:, j]
+        cases = (
+            (live & (oj <= stp), oj, "STOP"),
+            (live & (oj >= tgt), oj, "TARGET"),
+            (live & (lj <= stp), stp, "STOP"),
+            (live & (hj >= tgt), tgt, "TARGET"),
+        )
+        for mask, px, why in cases:
+            m = mask & open_
+            price[m] = px[m]
+            reason[m] = why
+            open_ &= ~m
+    has_data = ~np.isnan(c).all(axis=1)
+    timed = open_ & has_data
+    if timed.any():
+        filled = pd.DataFrame(c[timed]).ffill(axis=1).to_numpy()[:, -1]
+        price[timed] = filled
+        reason[timed] = "TIME"
+    reason[~has_data] = "NO_DATA"
+    return price, reason
+
+
+@lru_cache(maxsize=2)
+def _next_days(rid: str) -> np.ndarray:
+    """Daily OHLC of each trade's exit session: shape (4, trades), NaN where missing."""
+    t = _load(rid)
+    con = get_ctx().store.duckdb()
+    wanted = t[["tid", "symbol", "exit_date"]].copy()
+    wanted["d"] = wanted["exit_date"].dt.date
+    con.register("wanted_days", wanted[["tid", "symbol", "d"]])
+    df = con.execute(
+        "SELECT w.tid, any_value(c.open) o, any_value(c.high) h, any_value(c.low) l, "
+        "any_value(c.close) c FROM candles c JOIN wanted_days w ON c.symbol = w.symbol "
+        "AND CAST(c.timestamp AS DATE) = w.d WHERE c.exchange = 'NSE' "
+        "AND c.segment = 'EQUITY' AND c.timeframe = '1D' GROUP BY w.tid"
+    ).df()
+    arr = np.full((4, len(t)), np.nan)
+    rows = df["tid"].to_numpy(int)
+    for k, col in enumerate(("o", "h", "l", "c")):
+        arr[k, rows] = df[col].to_numpy(float)
+    return arr
+
+
+def daily_exit(
+    entry: np.ndarray, day: np.ndarray, target_pct: float | None, stop_pct: float | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exit price and reason (TARGET / STOP / BOTH / CLOSE / NO_DATA) from the exit day's bar.
+
+    ``day`` is (4, trades) open/high/low/close. An open beyond a level fills at the open; a day
+    reaching both levels counts as the stop (``BOTH``); otherwise the trade sells at the close.
+    """
+    o, h, lo, c = day
+    n = len(entry)
+    tgt = entry * (1 + target_pct / 100) if target_pct else np.full(n, np.inf)
+    stp = entry * (1 - stop_pct / 100) if stop_pct else np.full(n, -np.inf)
+    hit_s, hit_t = lo <= stp, h >= tgt
+    conds = [np.isnan(c), o <= stp, o >= tgt, hit_s & hit_t, hit_s, hit_t]
+    price = np.select(conds, [np.nan, o, o, stp, stp, tgt], default=c)
+    reason = np.select(
+        conds, ["NO_DATA", "STOP", "TARGET", "BOTH", "STOP", "TARGET"], default="CLOSE"
+    ).astype(object)
+    return price, reason
+
+
+def apply_exit(req: BtstRequest, rid: str, trades: pd.DataFrame) -> pd.DataFrame:
+    """Re-price each trade's sale under ``req``'s exit rule (``exit_reason`` column added)."""
+    t = trades.copy()
+    if req.exit_mode == "next_open":
+        t["exit_reason"] = "NEXT_OPEN"
+        return t
+    entry = t["entry_price"].to_numpy(float)
+    if req.exit_mode == "next_day":
+        day = _next_days(rid)[:, t["tid"].to_numpy()]
+        price, reason = daily_exit(entry, day, req.target_pct, req.stop_pct)
+    else:
+        bars = _mornings(rid, _intraday_version())[:, t["tid"].to_numpy()]
+        price, reason = intraday_exit(entry, bars, req.exit_bars(), req.target_pct, req.stop_pct)
+    use = reason != "NO_DATA"
+    gap = np.where(use, (price / t["entry_price"].to_numpy() - 1) * 100, t["gap"].to_numpy())
+    t["gap"] = gap
+    t["net_ret"] = gap - t["cost_pct"].to_numpy()
+    t["exit_reason"] = reason
+    return t
+
+
+def _exits(t: pd.DataFrame) -> list[dict[str, Any]]:
+    order = ["TARGET", "STOP", "BOTH", "TIME", "CLOSE", "NEXT_OPEN", "NO_DATA"]
+    rows = []
+    for why, g in t.groupby("exit_reason"):
+        rows.append(
+            {
+                "reason": why,
+                "trades": len(g),
+                "share_pct": len(g) / len(t) * 100,
+                "avg_gross_pct": g["gap"].mean(),
+                "avg_ret_pct": g["ret"].mean(),
+                "profit": g["profit"].sum(),
+            }
+        )
+    return sorted(rows, key=lambda r: order.index(r["reason"]) if r["reason"] in order else 9)
 
 
 def stock_stats(trades: pd.DataFrame) -> pd.DataFrame:
@@ -398,6 +597,7 @@ def slippage_table(trades: pd.DataFrame, capital: float, f: Frictions) -> list[d
 
 def run_btst(req: BtstRequest) -> dict[str, Any]:
     rid, trades = load_trades(req.run_id)
+    trades = apply_exit(req, rid, trades)
     filtered, excluded = _filter(req, trades)
     base = req.model_copy(
         update={
@@ -419,9 +619,55 @@ def run_btst(req: BtstRequest) -> dict[str, Any]:
             "settings": f.__dict__,
             "excluded": excluded,
             "stocks": meta.sort_values("symbol").to_dict("records"),
-            "result": _report(sim, req.capital),
+            "result": _report(sim, req.capital) | {"exits": _exits(sim.trades)},
+            "exit": {
+                "mode": req.exit_mode,
+                "target_pct": req.target_pct,
+                "stop_pct": req.stop_pct,
+                "exit_by": req.exit_by,
+                "intraday_coverage_pct": float((filtered["exit_reason"] != "NO_DATA").mean() * 100)
+                if len(filtered)
+                else 0.0,
+            },
             "baseline": _summary(base_sim, req.capital),
             "reality_check": reality_check(filtered, req.capital, f) if len(filtered) else [],
             "slippage": slippage_table(filtered, req.capital, f) if len(filtered) else [],
         }
     )
+
+
+GRID_TARGETS: tuple[float | None, ...] = (0.5, 1.0, 1.5, 2.0, 3.0, None)
+GRID_STOPS: tuple[float | None, ...] = (0.5, 1.0, 1.5, 2.0, 3.0, None)
+DAY_TARGETS: tuple[float | None, ...] = (1.0, 2.0, 3.0, 4.0, 5.0, None)
+DAY_STOPS: tuple[float | None, ...] = (1.0, 2.0, 3.0, 5.0, None)
+
+
+def exit_grid(req: BtstRequest) -> dict[str, Any]:
+    """Every target x stop pair (and the next-open sale) with the request's other settings.
+
+    The pairs are morning exits (5-minute data), or next-day ones when ``req.exit_mode`` is
+    ``next_day``.
+    """
+    rid, trades = load_trades(req.run_id)
+    f = Frictions.of(req)
+    cells = []
+    pairs: list[tuple[str, float | None, float | None]] = [("next_open", None, None)]
+    if req.exit_mode == "next_day":
+        pairs += [("next_day", tg, sp) for tg in DAY_TARGETS for sp in DAY_STOPS]
+    else:
+        pairs += [("intraday", tg, sp) for tg in GRID_TARGETS for sp in GRID_STOPS]
+    for mode, tg, sp in pairs:
+        r = req.model_copy(update={"exit_mode": mode, "target_pct": tg, "stop_pct": sp})
+        filtered, _ = _filter(r, apply_exit(r, rid, trades))
+        sim = simulate(filtered, req.capital, f)
+        s = _summary(sim, req.capital)
+        cells.append(
+            {
+                "mode": mode,
+                "target_pct": tg,
+                "stop_pct": sp,
+                **{k: s.get(k) for k in _CHECK_KEYS},
+            }
+        )
+    grid_mode = "next_day" if req.exit_mode == "next_day" else "intraday"
+    return clean({"run_id": rid, "mode": grid_mode, "exit_by": req.exit_by, "cells": cells})

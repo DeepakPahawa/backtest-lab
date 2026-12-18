@@ -1,0 +1,57 @@
+# Stock FVG Confirm (Model A): buy a confirmed first retest of a quality bullish Fair Value Gap.
+#
+# Daily candles only (timeframe D1): every gap, ATR and EMA here is computed on daily bars.
+#
+# The gap (FVG indicator, rules in backtestlab/indicators/fvg.py): a 3-candle imbalance
+# (low[t] > high[t-2]) that is at least `min_size_atr` ATRs tall, made by a real impulse (the
+# middle candle's body >= `displacement_atr` ATRs and >= `min_body_pct` of its range) that broke
+# structure (candle 3 closes above the highest high of the `bos_lookback` bars before it). It
+# stays live until a bar trades through its bottom or it is `max_age` bars old.
+#
+# Entry: on the first bar that dips into the gap (low <= top) after it formed, if that bar closes
+# back at or above the gap's 50% line (consequent encroachment) and above EMA(`trend_len`).
+# Signal on that day's close, bought at the next day's open. Long only.
+#
+# Exits: stop-loss just under the gap, at its bottom minus `stop_buffer_atr` ATRs (read on the
+# signal day); target `rr` times that risk; time exit after 60 sessions. If the next open is
+# already at or below the stop the buy is skipped. Stops cannot protect against overnight gaps
+# (a gap down fills at the open), so position sizing (~0.5-1% risk per trade) caps the loss.
+# Market filter and position cap belong to the Stock Trend Plan service.
+#
+# Same exits as stock_fvg_limit (Model B): only the entry differs, so the two compare entries.
+# Survivorship: the Stock Trend Plan universe is today's NIFTY 500, so stocks that were delisted
+# or left the index are missing; dip-buying strategies like this one look better than they were.
+#   backtestlab strategy run stock_fvg_confirm RELIANCE TCS --tf 1D
+name: stock_fvg_confirm
+title: Stock FVG Confirm
+family: stock_fvg_confirm
+version: 1.0.0
+description: Stock FVG Confirm - first dip into a quality bullish Fair Value Gap (daily) that closes back above its 50% line, in an uptrend; buy next open, stop under the gap, R target.
+timeframe: D1
+params:
+  trend_len: {default: 100, min: 20, max: 300, step: 10, description: Trend EMA length (daily bars)}
+  min_size_atr: {default: 0.3, min: 0, max: 3, step: 0.1, description: Min gap height in ATR(14) multiples}
+  displacement_atr: {default: 1.0, min: 0, max: 4, step: 0.25, description: Min middle-candle body in ATR(14) multiples}
+  min_body_pct: {default: 0.6, min: 0, max: 1, step: 0.05, description: Min middle-candle body as a share of its range}
+  bos_lookback: {default: 20, min: 0, max: 120, step: 5, description: Candle 3 must close above the high of this many prior bars (0 = off)}
+  max_age: {default: 40, min: 5, max: 200, step: 5, description: Retire a gap after this many bars}
+  stop_buffer_atr: {default: 0.25, min: 0, max: 2, step: 0.25, description: Stop this many ATR(14) under the gap bottom}
+  rr: {default: 2.0, min: 0.5, max: 5.0, step: 0.5, description: Target in multiples of the risk (entry - stop)}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length for the liquidity floor}
+  min_turnover: {default: 100000000, min: 20000000, max: 500000000, step: 20000000, description: Min average daily traded value in INR (1e8 = 10 crore)}
+  min_price: {default: 50, min: 10, max: 500, step: 10, description: Skip stocks priced below this INR}
+entry_long:
+  all:
+    - "close > EMA(trend_len, close)"
+    - "FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).bull_count > 0"
+    - "FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).fvg < 1"
+    - "FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).bull_fresh > 0"
+    - "low <= FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).bull_top"
+    - "close >= FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).bull_mid"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+exit:
+  stop_loss: { level: "FVG(min_size_atr=min_size_atr, displacement_atr=displacement_atr, min_body_pct=min_body_pct, bos_lookback=bos_lookback, mitigation=full, max_age=max_age).bull_bottom - stop_buffer_atr * ATR(14)" }
+  target: { rr: rr }
+  time_exit_bars: 60
+execution: same

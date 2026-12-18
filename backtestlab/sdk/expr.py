@@ -404,7 +404,7 @@ def _rolling(name: str, how: str) -> Callable[[Sequence[Value], pd.Index], Value
         n = _bars(name, args, 1)
         s = _series(_num(args[0]), index)
         r = s.rolling(n, min_periods=n)
-        return r.max() if how == "max" else r.min()
+        return {"max": r.max, "min": r.min, "mean": r.mean}[how]()
 
     return fn
 
@@ -473,6 +473,7 @@ FUNCTIONS: dict[str, Callable[[Sequence[Value], pd.Index], Value]] = {
     "falling": _rising("falling", False),
     "highest": _rolling("highest", "max"),
     "lowest": _rolling("lowest", "min"),
+    "average": _rolling("average", "mean"),
     "change": _diff("change", False),
     "pct_change": _diff("pct_change", True),
     "slope": _slope,
@@ -496,6 +497,7 @@ FUNCTION_HELP: dict[str, str] = {
     "above(a, b) / below(a, b)": "a > b / a < b",
     "rising(a, n=1) / falling(a, n=1)": "a rose / fell on each of the last n bars",
     "highest(a, n) / lowest(a, n)": "rolling max / min over n bars (incl. this one)",
+    "average(a, n)": "rolling mean of any series over n bars, e.g. average(volume, 20)",
     "change(a, n=1) / pct_change(a, n=1)": "a - a[n] / percent change",
     "slope(a, n=1)": "(a - a[n]) / n",
     "prev(a, n=1)": "a n bars ago (same as a[n])",

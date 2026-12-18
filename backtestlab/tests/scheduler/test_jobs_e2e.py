@@ -29,6 +29,9 @@ def kite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeKite]:
     monkeypatch.setenv("KITE_API_SECRET", "secret")
     monkeypatch.setenv("KITE_HIST_RATE", "1000")
     monkeypatch.setenv("SCHEDULE__OPTIONS_UNDERLYINGS", "NIFTY")
+    # Optional jobs a developer may have switched on in their own env file stay off here.
+    monkeypatch.setenv("SCHEDULE__TREND_ALERTS", "false")
+    monkeypatch.setenv("LIVE__ENABLED", "false")
     monkeypatch.delenv("KITE_ACCESS_TOKEN", raising=False)
     monkeypatch.delenv("PLUGINS_DIR", raising=False)
     get_settings.cache_clear()

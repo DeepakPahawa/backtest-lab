@@ -225,3 +225,54 @@ def test_shipped_yaml_strategy(frames: dict[Timeframe, pd.DataFrame]) -> None:
     plan = TimeframePlan.for_strategy(s, D1)
     res = run_strategy(s, SYNTH, {tf: frames[tf] for tf in plan.all})
     assert res.bars > 0
+
+
+LIMIT_RULES = """
+name: limit_entry
+timeframe: D1
+params:
+  wait: {default: 3, min: 1, max: 10, step: 1}
+entry_long: "close > EMA(20)"
+entry_limit: "low - 1"
+entry_limit_bars: wait
+exit:
+  stop_loss: {level: "low - 3"}
+  target: {rr: 2}
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        (
+            "name: x\nentry_short: 'close > 1'\nentry_limit: 'low'",
+            "entry_limit needs entry_long",
+        ),
+        ("name: x\nentry_long: 'close > 1'\nentry_limit: 'low'\nentry_limit_bars: n", "'n'"),
+        ("name: x\nentry_long: 'close > 1'\nentry_limit: 'low +'", "entry_limit: Unexpected"),
+        ("name: x\nentry_long: 'close > 1'\nexit: {stop_loss: {level: 'x', pct: 1}}", "exactly"),
+    ],
+)
+def test_bad_limit_and_level_specs_fail_clearly(body: str, fragment: str) -> None:
+    with pytest.raises((ValueError, ExpressionError, ValidationError), match=fragment):
+        build(body)
+
+
+def test_limit_entries_and_level_stops_are_read_on_the_signal_bar(
+    frames: dict[Timeframe, pd.DataFrame],
+) -> None:
+    cls = build(LIMIT_RULES)
+    strategy = cls.from_config({"wait": 4})
+    assert strategy.limit_bars == 4
+    assert not any(isinstance(r, AtrStop) for r in strategy.exits())  # the level is no rule
+    bars = frames[D1]
+    res = run_strategy(strategy, SYNTH, {D1: bars})
+    entries = [s for s in res.signals if s.side is Side.LONG]
+    assert entries
+    for sig in entries:
+        bar = bars.loc[pd.Timestamp(sig.timestamp)]
+        assert sig.order_type.value == "LIMIT"
+        assert sig.price == pytest.approx(bar["low"] - 1)
+        assert sig.stop_loss == pytest.approx(bar["low"] - 3)
+        assert sig.valid_bars == 4
+    assert res.trades, "some limits should be reached on synthetic cycles"

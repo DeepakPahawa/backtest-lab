@@ -11,6 +11,8 @@ from backtestlab.dashboard.views import (
     backtest,
     btst,
     data,
+    etf_topn,
+    etf_trend_plan,
     leaderboard,
     live,
     patterns,
@@ -30,6 +32,10 @@ def main() -> None:
         st.Page(patterns.render, title="Patterns", icon="🔎", url_path="patterns"),
         st.Page(pool_sim.render, title="Pool simulation", icon="💰", url_path="pool-sim"),
         st.Page(btst.render, title="BTST", icon="🌙", url_path="btst"),
+        st.Page(etf_topn.render, title="ETF Top-N", icon="🏅", url_path="etf-topn"),
+        st.Page(
+            etf_trend_plan.render, title="ETF Trend Plan", icon="📈", url_path="etf-trend-plan"
+        ),
         st.Page(live.render, title="Live trading", icon="🚦", url_path="live"),
     ]
     nav_registry.PAGES.update({p.url_path: p for p in pages})

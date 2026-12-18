@@ -1,6 +1,6 @@
 ---
 name: test-runner
-description: Runs ruff, mypy and pytest for backtest-lab and returns only a short pass/fail report with the failing assertions. Use after edits instead of running test suites in the main conversation, so long test output never enters the main context.
+description: Runs ruff, mypy, pytest (and the frontend tsc/oxlint/vitest gate) for backtest-lab and returns only a short pass/fail report with the failing assertions. Use after edits instead of running test suites in the main conversation, so long test output never enters the main context.
 tools: Bash, Read, Grep, Glob
 model: haiku
 ---
@@ -17,10 +17,14 @@ and stop at the first stage that fails:
    `uv run pytest <tests> -q -x --no-header -p no:cacheprovider 2>&1 | tail -40`.
 4. If the change touches engine/, indicators/, patterns/, strategies/, sdk/ or costs: also
    `uv run pytest backtestlab/tests/golden -q 2>&1 | tail -30`.
-5. Only if the caller says "full": `make check 2>&1 | tail -60`.
+5. If any file under `frontend/` changed: `npm --prefix frontend run check 2>&1 | tail -40`
+   (tsc, oxlint, prettier, vitest). If a FastAPI route changed: also
+   `uv run pytest backtestlab/tests/api/test_openapi_snapshot.py -q` (fails → caller must run
+   `make api-types`).
+6. Only if the caller says "full": `make check-all 2>&1 | tail -60`.
 
-Never run `backtestlab live`, `backtestlab kite`, docker, `make golden-update`, or anything
-needing network.
+Never run `backtestlab live`, `backtestlab kite`, docker, `make golden-update`, `npm install`,
+or anything needing network.
 
 Report format (max ~20 lines, nothing else):
 ```

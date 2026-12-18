@@ -11,7 +11,9 @@ log = get_logger(__name__)
 
 
 class Notifier(Protocol):
-    def send(self, text: str) -> None: ...
+    def send(self, text: str) -> bool | None:
+        """``False`` when delivery failed; ``None``/``True`` otherwise."""
+        ...
 
 
 class LogNotifier:
@@ -36,11 +38,13 @@ class TelegramNotifier:
         self._token = token
         self.chat_id = chat_id
         self.timeout = timeout
+        self.last_error: str | None = None
+        """Why the last send failed: an HTTP status or an exception type, never the token."""
 
     def __repr__(self) -> str:
         return f"TelegramNotifier(chat_id={self.chat_id!r})"
 
-    def send(self, text: str) -> None:
+    def send(self, text: str) -> bool:
         import requests
 
         log.info("live_notice", text=text)
@@ -52,8 +56,14 @@ class TelegramNotifier:
             )
             if resp.status_code >= 400:
                 log.warning("telegram_failed", status=resp.status_code)
+                self.last_error = f"HTTP {resp.status_code}"
+                return False
         except Exception as exc:  # the URL holds the token: never log the exception text
             log.warning("telegram_failed", error=type(exc).__name__)
+            self.last_error = type(exc).__name__
+            return False
+        self.last_error = None
+        return True
 
 
 def build_notifier(settings: Any) -> Notifier:

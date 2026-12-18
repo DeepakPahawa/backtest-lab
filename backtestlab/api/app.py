@@ -18,11 +18,16 @@ from backtestlab.api.routes import (
     btst,
     catalog,
     data,
+    etf_detail,
+    etf_topn,
+    etf_trend_plan,
     experiments,
     jobs,
     live,
     patterns,
     pool_sim,
+    stock_trend_plan,
+    volume_profile,
 )
 from backtestlab.services.common import ServiceError
 from backtestlab.settings import get_settings
@@ -78,7 +83,22 @@ def create_app() -> FastAPI:
         msgs = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
         return JSONResponse({"detail": msgs}, status_code=422)
 
-    for module in (catalog, data, backtests, experiments, patterns, pool_sim, btst, jobs, live):
+    for module in (
+        catalog,
+        data,
+        backtests,
+        experiments,
+        patterns,
+        pool_sim,
+        btst,
+        etf_detail,
+        etf_topn,
+        etf_trend_plan,
+        stock_trend_plan,
+        volume_profile,
+        jobs,
+        live,
+    ):
         app.include_router(module.router)
     return app
 

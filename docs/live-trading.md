@@ -17,10 +17,10 @@ first. You log in to Kite once a day with one tap. The scheduler does the rest.
 | Every 2 min, 09:15–15:35 | Reconcile: sync fills, retry a failed GTT, close positions whose GTT triggered, warn if a GTT disappeared. |
 
 The signal is the same rule as the backtests: EMA 9 crosses above EMA 26 on a daily bar while
-RSI(14) > 50 (`backtestlab/strategies/etf_ema_rsi_5pct.yaml`). Backtest it with:
+RSI(14) > 50 (`backtestlab/strategies/etf_income.yaml` (old name `etf_ema_rsi_5pct` is an alias)). Backtest it with:
 
 ```bash
-backtestlab strategy run etf_ema_rsi_5pct NIFTYBEES BANKBEES GOLDBEES --tf D1
+backtestlab strategy run etf_income NIFTYBEES BANKBEES GOLDBEES --tf D1
 ```
 
 Checking at 15:00 uses a candle that is not finished yet. The last 30 minutes can undo a

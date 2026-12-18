@@ -195,6 +195,102 @@ def live_jobs(settings: Settings) -> list[JobSpec]:
     return jobs
 
 
+# --------------------------------------------------------------------------- ETF trend alerts
+
+
+def trend_login_reminder(settings: Settings, *, force: bool = False) -> dict[str, Any]:
+    """Send the one-tap Kite login link when today's session is missing (once per reminder time,
+    never from the repeating scan, so a missed login does not spam). ``force``: send it even
+    when logged in, marked ``[test]`` (``backtestlab alerts nudge``)."""
+    from backtestlab.live.notify import build_notifier
+    from backtestlab.services.data import kite_status
+
+    logged_in = bool(kite_status()["logged_in"])
+    if logged_in and not force:
+        return {"logged_in": True}
+    url = f"{settings.live.public_url.rstrip('/')}/kite/login"
+    test = "[test] " if force else ""
+    opened = open_login_page(settings)
+    how = (
+        "Zerodha's login page was opened on your Mac: sign in there. Link: "
+        if opened
+        else "Tap to log in: "
+    )
+    build_notifier(settings).send(
+        f"{test}Kite login needed for today's ETF Trend Plan alerts. {how}{url}"
+    )
+    return {"logged_in": logged_in, "reminded": True, "opened_browser": opened}
+
+
+def is_local_url(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    return (urlparse(url).hostname or "") in {"127.0.0.1", "localhost", "::1"}
+
+
+def open_login_page(settings: Settings) -> bool:
+    """Open the Kite login in this machine's browser, when the login link is a local one (the
+    page then sets the login up through the API, which must be running). Never raises."""
+    import webbrowser
+
+    if not settings.schedule.trend_open_browser or not is_local_url(settings.live.public_url):
+        return False
+    try:
+        return bool(webbrowser.open(f"{settings.live.public_url.rstrip('/')}/kite/login"))
+    except Exception:
+        return False
+
+
+def trend_alert_scan(settings: Settings, *, final: bool) -> dict[str, Any]:
+    from backtestlab.services.etf_trend_alerts import scan_today
+
+    try:
+        _require_session()
+    except NotReadyError:
+        if final:  # the one message you rely on: say it was missed (it is retried)
+            from backtestlab.live.notify import build_notifier
+
+            build_notifier(settings).send(
+                "ETF Trend Plan closing scan skipped: not logged in to Kite. Log in: "
+                f"{settings.live.public_url.rstrip('/')}/kite/login (it is retried)"
+            )
+        raise
+    out = _live_call(lambda: scan_today(settings, final=final))
+    out.pop("message", None)  # the run log keeps a summary, not the whole Telegram text
+    return out
+
+
+def trend_alert_jobs(settings: Settings) -> list[JobSpec]:
+    cfg = settings.schedule
+    jobs = [
+        JobSpec(
+            "etf_trend_scan",
+            _hhmm(cfg.trend_scan_from),
+            lambda: trend_alert_scan(settings, final=False),
+            "Scan your ETFs for today's trend-plan signal; message new triggers",
+            every=timedelta(minutes=cfg.trend_scan_minutes),
+            until=_hhmm(cfg.trend_scan_until),
+        ),
+        JobSpec(
+            "etf_trend_final",
+            _hhmm(cfg.trend_final_time),
+            lambda: trend_alert_scan(settings, final=True),
+            "Closing scan: confirmed trend-plan signals, summary always sent",
+        ),
+    ]
+    if not settings.live.enabled:  # live trading already sends its own login reminders
+        jobs += [
+            JobSpec(
+                f"etf_trend_login_reminder_{t.replace(':', '')}",
+                _hhmm(t),
+                lambda: trend_login_reminder(settings),
+                "Send the Kite login link if today's session is missing",
+            )
+            for t in settings.live.login_reminder_times
+        ]
+    return jobs
+
+
 JOBS = ("instruments_sync", "candle_update", "options_capture")
 
 
@@ -225,4 +321,6 @@ def build_jobs(settings: Settings) -> list[JobSpec]:
         )
     if settings.live.enabled:
         jobs += live_jobs(settings)
+    if cfg.trend_alerts:
+        jobs += trend_alert_jobs(settings)
     return sorted(jobs, key=lambda j: j.at)

@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from backtestlab.cli.alert_cmds import alerts_app
 from backtestlab.cli.backtest_cmds import backtest_app
 from backtestlab.cli.data_cmds import data_app
 from backtestlab.cli.experiment_cmds import experiment_app
@@ -19,6 +20,7 @@ from backtestlab.cli.results_cmds import results_app
 from backtestlab.cli.sample_cmds import sample_app
 from backtestlab.cli.schedule_cmds import schedule_app
 from backtestlab.cli.serve_cmds import api_app, dashboard_app
+from backtestlab.cli.smc_cmds import smc_app
 from backtestlab.cli.strategy_cmds import strategy_app
 from backtestlab.cli.universe_cmds import universe_app
 from backtestlab.core import registry
@@ -33,12 +35,14 @@ app.add_typer(data_app, name="data")
 app.add_typer(universe_app, name="universe")
 app.add_typer(indicators_app, name="indicators")
 app.add_typer(patterns_app, name="patterns")
+app.add_typer(smc_app, name="smc")
 app.add_typer(strategy_app, name="strategy")
 app.add_typer(backtest_app, name="backtest")
 app.add_typer(results_app, name="results")
 app.add_typer(experiment_app, name="experiment")
 app.add_typer(schedule_app, name="schedule")
 app.add_typer(live_app, name="live")
+app.add_typer(alerts_app, name="alerts")
 app.add_typer(sample_app, name="sample")
 app.add_typer(api_app, name="api")
 app.add_typer(dashboard_app, name="dashboard")

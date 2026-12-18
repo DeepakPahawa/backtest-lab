@@ -235,3 +235,19 @@ def test_experiment_plan_run_and_leaderboard(api: Api) -> None:
 def test_unknown_job_is_404(api: Api) -> None:
     assert api.client.get("/jobs/doesnotexist").status_code == 404
     assert api.client.get("/jobs").json() == []
+
+
+def test_volume_profile_symbols_and_profile(api: Api) -> None:
+    syms = {s["symbol"]: s for s in api.client.get("/volume-profile/symbols").json()}
+    assert set(syms) >= {"TCS", "INFY"}
+    assert syms["TCS"]["has_1h"] is True
+    r = api.client.get("/volume-profile", params={"symbol": "tcs", "period": "month", "count": 3})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["symbol"] == "TCS"
+    assert [p["source"] for p in body["profiles"]] == ["1H", "1H", "1H"]
+    assert body["levels"]["poc"] == body["profiles"][-1]["poc"]  # 2024 data: all complete
+    assert api.client.get("/volume-profile", params={"symbol": "NOPE"}).status_code == 404
+    assert (
+        api.client.get("/volume-profile", params={"symbol": "TCS", "count": 0}).status_code == 422
+    )

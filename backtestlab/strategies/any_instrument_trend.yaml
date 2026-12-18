@@ -4,6 +4,8 @@
 # are percentage based. Run it on one symbol or many:
 #   backtestlab strategy run any_instrument_trend RELIANCE NIFTY50 NIFTYBEES --tf D1
 name: any_instrument_trend
+title: Any Instrument Trend
+family: any_instrument_trend
 description: Close-only trend rule (EMA fast > slow, RSI pullback recovery) for any stock, index, ETF or fund.
 timeframe: D1
 params:

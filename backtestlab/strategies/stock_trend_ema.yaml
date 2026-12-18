@@ -1,0 +1,30 @@
+# Stock Trend EMA: the ETF Trend entry (EMA 9 crosses above EMA 26, RSI > 50) on stocks, with a
+# trend filter (close above SMA 50) and the risk controls a stock needs (it can gap to zero):
+# an ATR stop set at entry, and a liquidity floor. Sell when EMA 9 crosses back below EMA 26.
+# Indicators are SMA-seeded EMA and Wilder RSI.
+#   backtestlab strategy run stock_trend_ema RELIANCE TCS HDFCBANK --tf D1
+name: stock_trend_ema
+title: Stock Trend EMA
+family: stock_trend_ema
+version: 1.0.0
+description: Stock Trend EMA - EMA 9/26 cross up with close above SMA 50 and RSI(14) > 50; ATR stop; sell on the EMA cross back down.
+timeframe: D1
+params:
+  fast: {default: 9, min: 5, max: 20, step: 1, description: Fast EMA length}
+  slow: {default: 26, min: 15, max: 60, step: 1, description: Slow EMA length}
+  trend_len: {default: 50, min: 20, max: 100, step: 10, description: Close must be above this SMA}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  rsi_min: {default: 50, min: 40, max: 60, step: 5, description: RSI must be above this}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length for the liquidity floor}
+  min_turnover: {default: 100000000, min: 20000000, max: 500000000, step: 20000000, description: Min average daily traded value in INR (1e8 = 10 crore)}
+  stop_atr: {default: 2.5, min: 1.5, max: 4.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+entry_long:
+  all:
+    - "crossover(EMA(fast, close), EMA(slow, close))"
+    - "close > SMA(trend_len, close)"
+    - "RSI(rsi_len, close) > rsi_min"
+    - "average(volume, vol_len) * close > min_turnover"
+exit_long: "crossunder(EMA(fast, close), EMA(slow, close))"
+exit:
+  stop_loss: { atr: stop_atr }
+execution: same

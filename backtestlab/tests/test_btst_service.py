@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -10,6 +11,8 @@ from backtestlab.services.btst import (
     Frictions,
     _by_year,
     _filter,
+    daily_exit,
+    intraday_exit,
     reality_check,
     simulate,
 )
@@ -87,3 +90,56 @@ def test_filters_drop_weak_stocks_sectors_and_symbols() -> None:
     assert set(kept["symbol"]) == {"B", "C", "TCS"}
     _, dropped = _filter(BtstRequest(exclude_sectors=["Tech"], exclude_symbols=["b"]), t)
     assert dropped == ["B", "TCS"]
+
+
+def _bars(*rows: tuple[float, float, float, float], n: int = 75) -> np.ndarray:
+    """One trade's 5-minute OHLC bars from 09:15 (NaN after the given ones)."""
+    arr = np.full((4, 1, n), np.nan)
+    for j, bar in enumerate(rows):
+        arr[:, 0, j] = bar
+    return arr
+
+
+def _exit(
+    bars: np.ndarray, n_bars: int = 9, tg: float | None = 1.0, sp: float | None = 1.0
+) -> tuple[float, str]:
+    price, reason = intraday_exit(np.array([100.0]), bars, n_bars, tg, sp)
+    return float(price[0]), str(reason[0])
+
+
+def test_intraday_exit_target_stop_gap_and_time() -> None:
+    assert _exit(_bars((100.2, 101.5, 100.0, 101.2))) == (101.0, "TARGET")
+    assert _exit(_bars((100.0, 100.3, 98.8, 99.0))) == (99.0, "STOP")
+    assert _exit(_bars((102.5, 103.0, 102.0, 102.8))) == (102.5, "TARGET")  # gap above target
+    assert _exit(_bars((97.0, 98.0, 96.5, 97.5))) == (97.0, "STOP")  # gap below the stop
+    assert _exit(_bars((100.0, 101.2, 98.9, 100.0))) == (99.0, "STOP")  # both in one bar
+    # neither level by the 10:00 bar (9 bars), the last close then is the price
+    calm = _bars(*[(100.0, 100.5, 99.5, 100.1 + j / 100) for j in range(12)])
+    price, reason = _exit(calm)
+    assert (price, reason) == (pytest.approx(100.18), "TIME")  # type: ignore[comparison-overlap]
+    assert _exit(calm, tg=None, sp=None)[1] == "TIME"
+    assert _exit(_bars())[1] == "NO_DATA"
+
+
+def test_intraday_exit_skips_missing_bars() -> None:
+    bars = _bars((100.0, 100.2, 99.9, 100.1))
+    bars[:, 0, 3] = (100.1, 101.4, 100.0, 101.2)  # bars 1-2 missing, target on bar 3
+    assert _exit(bars) == (101.0, "TARGET")
+
+
+def _day(
+    o: float, h: float, lo: float, c: float, tg: float | None = 2.0, sp: float | None = None
+) -> tuple[float, str]:
+    price, reason = daily_exit(np.array([100.0]), np.array([[o], [h], [lo], [c]]), tg, sp)
+    return float(price[0]), str(reason[0])
+
+
+def test_daily_exit_target_else_close() -> None:
+    assert _day(100.5, 102.5, 99.0, 100.0) == (102.0, "TARGET")
+    assert _day(103.0, 104.0, 101.0, 101.5) == (103.0, "TARGET")  # opened above the target
+    assert _day(100.5, 101.5, 97.0, 98.0) == (98.0, "CLOSE")  # no stop: held to the close
+    assert _day(100.5, 101.5, 97.0, 98.0, sp=2.0) == (98.0, "STOP")
+    assert _day(96.0, 101.0, 95.0, 99.0, sp=2.0) == (96.0, "STOP")  # opened below the stop
+    assert _day(100.0, 102.5, 97.5, 101.0, sp=2.0) == (98.0, "BOTH")  # both: counted as stop
+    assert _day(100.0, 101.0, 99.0, 100.7, tg=None) == (100.7, "CLOSE")
+    assert _day(np.nan, np.nan, np.nan, np.nan)[1] == "NO_DATA"

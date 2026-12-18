@@ -1,0 +1,66 @@
+# Stock Momentum: buy a liquid stock showing strong, persistent momentum; sell when it fades.
+#
+# Idea: momentum = positive 6-month rate of change, RSI(14) strong (> `rsi_enter`) and the close
+# within `near_high` of its 1-year high, 3-month ROC still positive (so the entry never starts
+# already inside the fade exit, which would re-enter every bar), inside an SMA 50 > SMA 200 uptrend. "Momentum fades" =
+# RSI falls back under `rsi_exit` (hysteresis vs `rsi_enter`, so it does not flip-flop) or the
+# 3-month rate of change turns negative. Risk is set before entry: ATR stop `stop_atr` below the
+# entry and an ATR trailing stop; `time_exit_bars` caps a stale trade. Signals use the closed bar
+# and fill at the next open.
+#
+# Run it as a portfolio on the Stock Trend Plan with `rank_by: momentum` (strongest 6-month ROC
+# gets a free slot first). Caveats on any number it shows: the universe is today's NIFTY 500
+# (survivorship bias favours past winners), and the v1.1.0 defaults (RSI exit 40, ATR stop 4 /
+# trail 5) were picked on 2019-2026 itself, so treat results as optimistic until walk-forward
+# tested.
+#
+# Differs from stock_trend_income (55-day-high breakout on volume, exits on EMA break): this one
+# enters on momentum strength, not a breakout, and exits on momentum loss.
+#
+# Liquidity guard: average traded value > `min_turnover` and price > `min_price`. A stop cannot
+# protect against overnight gaps: the fill is the gap open, so position sizing (risk ~0.5-1% of
+# capital per trade) caps the loss, not the stop. Cross-sectional ranking (top-N by momentum),
+# the market-regime filter and the position cap need the portfolio, so they belong to the Stock
+# Trend Plan service, not here.
+#   backtestlab strategy run stock_momentum RELIANCE TCS HDFCBANK --tf D1
+name: stock_momentum
+title: Stock Momentum
+family: stock_momentum
+version: 1.1.0
+description: Stock Momentum - 6-month ROC above min_mom and 3-month ROC > 0, RSI(14) above 60, close near the 1-year high in an SMA 50/200 uptrend; ATR stop and trail; exit when RSI or 3-month ROC fades.
+timeframe: D1
+params:
+  trend_fast: {default: 50, min: 20, max: 100, step: 10, description: Fast SMA of the trend filter}
+  trend_slow: {default: 200, min: 100, max: 300, step: 50, description: Slow SMA of the trend filter}
+  mom_len: {default: 126, min: 63, max: 252, step: 21, description: Momentum look-back in bars (126 = about 6 months)}
+  fade_len: {default: 63, min: 21, max: 126, step: 21, description: Short momentum look-back for the fade exit (63 = about 3 months)}
+  min_mom: {default: 10, min: 0, max: 40, step: 5, description: Min percent gain over mom_len to enter}
+  high_len: {default: 252, min: 126, max: 252, step: 21, description: Look-back of the high the close must be near}
+  near_high: {default: 0.9, min: 0.8, max: 1.0, step: 0.05, description: Close must be at least this fraction of the high_len high}
+  rsi_len: {default: 14, min: 5, max: 30, step: 1, description: RSI length}
+  rsi_enter: {default: 60, min: 50, max: 75, step: 5, description: RSI must be above this to enter}
+  rsi_exit: {default: 40, min: 35, max: 55, step: 5, description: Exit when RSI closes below this (momentum faded)}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length for the liquidity floor}
+  min_turnover: {default: 100000000, min: 20000000, max: 500000000, step: 20000000, description: Min average daily traded value in INR (1e8 = 10 crore)}
+  min_price: {default: 50, min: 10, max: 500, step: 10, description: Skip stocks priced below this INR}
+  stop_atr: {default: 4.0, min: 1.5, max: 4.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+  trail_atr: {default: 5.0, min: 2.0, max: 5.0, step: 0.5, description: Trailing stop in ATR(14) multiples}
+entry_long:
+  all:
+    - "SMA(trend_fast, close) > SMA(trend_slow, close)"
+    - "close > SMA(trend_fast, close)"
+    - "pct_change(close, mom_len) > min_mom"
+    - "pct_change(close, fade_len) > 0"
+    - "RSI(rsi_len, close) > rsi_enter"
+    - "close >= near_high * highest(close, high_len)"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+exit_long:
+  any:
+    - "RSI(rsi_len, close) < rsi_exit"
+    - "pct_change(close, fade_len) < 0"
+exit:
+  stop_loss: { atr: stop_atr }
+  trailing_stop: { atr: trail_atr }
+  time_exit_bars: 120
+execution: same

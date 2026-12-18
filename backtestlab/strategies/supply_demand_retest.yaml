@@ -1,0 +1,32 @@
+# Supply & Demand Retest: buy when price comes back to a fresh demand zone and holds, sell when
+# it rallies into a supply zone. Zones come from the `supply_demand` indicator (docs in
+# backtestlab/indicators/supply_demand.py): a quiet base followed by a strong impulse candle.
+#
+# Entry (signal on the closed bar, filled at the next open): the bar trades back into the newest
+# still-active demand zone for the first time and closes at or above its bottom.
+# Exit: a bar that trades into an active supply zone, an ATR stop below the entry, or the time
+# exit. Winners are not capped by a fixed target.
+#   backtestlab strategy run supply_demand_retest RELIANCE TCS --tf D1
+name: supply_demand_retest
+title: Supply & Demand Retest
+family: supply_demand_retest
+version: 1.0.0
+description: Buy the first retest of a demand zone, sell at a supply zone (daily bars, long only).
+timeframe: D1
+params:
+  atr_len: {default: 14, min: 5, max: 30, step: 1, description: ATR length for all zone size tests}
+  impulse_atr: {default: 1.5, min: 1.0, max: 3.0, step: 0.25, description: Min impulse candle body in ATRs}
+  base_atr: {default: 0.8, min: 0.3, max: 1.5, step: 0.1, description: Max range of a base candle in ATRs}
+  max_base: {default: 3, min: 1, max: 6, step: 1, description: Max candles in the base}
+  zone_age: {default: 120, min: 20, max: 500, step: 20, description: Retire a zone after this many bars}
+  stop_atr: {default: 2.0, min: 1.0, max: 4.0, step: 0.5, description: Stop below the entry in ATR multiples}
+  min_price: {default: 50, min: 10, max: 500, step: 10, description: Skip stocks priced below this INR}
+entry_long:
+  all:
+    - "SUPPLY_DEMAND(atr_length=atr_len, impulse_atr=impulse_atr, base_atr=base_atr, max_base=max_base, max_age=zone_age).signal > 0"
+    - "close > min_price"
+exit_long: "SUPPLY_DEMAND(atr_length=atr_len, impulse_atr=impulse_atr, base_atr=base_atr, max_base=max_base, max_age=zone_age).signal < 0"
+exit:
+  stop_loss: { atr: stop_atr }
+  time_exit_bars: 60
+execution: same

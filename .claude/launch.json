@@ -4,14 +4,41 @@
     {
       "name": "api",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "backtestlab", "api", "serve", "--port", "8000"],
+      "runtimeArgs": [
+        "run",
+        "backtestlab",
+        "api",
+        "serve",
+        "--port",
+        "8000",
+        "--reload"
+      ],
       "port": 8000
     },
     {
       "name": "dashboard",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "backtestlab", "dashboard", "serve", "--port", "8501", "--headless"],
+      "runtimeArgs": [
+        "run",
+        "backtestlab",
+        "dashboard",
+        "serve",
+        "--port",
+        "8501",
+        "--headless"
+      ],
       "port": 8501
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
+      "port": 5173
     }
   ]
 }

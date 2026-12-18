@@ -7,7 +7,7 @@ Add a plugin: $ARGUMENTS
 
 1. Read only the matching guide: `docs/add-a-strategy.md`, `docs/add-an-indicator.md`,
    `docs/add-a-pattern.md` or `docs/add-a-data-source.md`. For a YAML rule strategy, copy the
-   shape of `backtestlab/strategies/etf_ema_rsi_trend.yaml` and read `docs/strategies.md`
+   shape of `backtestlab/strategies/etf_trend.yaml` and read `docs/strategies.md`
    "rules" only.
 2. Scaffold instead of hand-writing:
    - Python strategy: `uv run backtestlab strategy new <name>` (writes strategy, test, run config).

@@ -422,3 +422,158 @@ def profit_bars_fig(by_symbol: list[dict[str, Any]], color: str) -> go.Figure:
             cliponaxis=False,
         )
     return _dark(fig, max(240, 26 * len(df) + 60)).update_layout(showlegend=False)
+
+
+TOPN_COLORS = ["#34d399", "#38bdf8", "#fbbf24", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c"]
+BENCH_COLOR = "#94a3b8"
+
+
+def _lakh(v: float) -> str:
+    return f"₹{v / 1e7:,.2f} Cr" if abs(v) >= 1e7 else f"₹{v / 1e5:,.2f} L"
+
+
+def topn_curves_fig(
+    results: list[dict[str, Any]], capital: float, benchmark: dict[str, Any] | None
+) -> go.Figure:
+    """Fund value every day, one line per Top-N category, plus the buy-and-hold benchmark."""
+    fig = go.Figure()
+    ends: list[tuple[str, float, str, str]] = []
+    for i, res in enumerate(results):
+        df = pd.DataFrame(res["equity"])
+        if df.empty:
+            continue
+        color = TOPN_COLORS[i % len(TOPN_COLORS)]
+        name = f"Top {res['top_n']}"
+        fig.add_scatter(
+            x=df["date"],
+            y=df["value"],
+            mode="lines",
+            name=name,
+            line={"color": color, "width": 2.4},
+            hovertemplate=name + " %{x}<br>₹%{y:,.0f}<extra></extra>",
+        )
+        ends.append((df["date"].iloc[-1], float(df["value"].iloc[-1]), name, color))
+    if benchmark:
+        df = pd.DataFrame(benchmark["equity"])
+        name = f"{benchmark['symbol']} buy & hold"
+        fig.add_scatter(
+            x=df["date"],
+            y=df["value"],
+            mode="lines",
+            name=name,
+            line={"color": BENCH_COLOR, "width": 1.6, "dash": "dash"},
+            hovertemplate=name + " %{x}<br>₹%{y:,.0f}<extra></extra>",
+        )
+        ends.append(
+            (df["date"].iloc[-1], float(df["value"].iloc[-1]), benchmark["symbol"], BENCH_COLOR)
+        )
+    fig.add_hline(y=capital, line={"color": "#475569", "dash": "dot"})
+    # end labels, nudged apart so they never overlap
+    ends.sort(key=lambda e: e[1])
+    # ~5% of the plotted range keeps 12px labels apart at the chart's 440px height
+    every = [p["value"] for r in results for p in r["equity"]]
+    every += [p["value"] for p in benchmark["equity"]] if benchmark else []
+    every.append(capital)
+    gap = (max(every) - min(every)) * 0.05
+    placed: list[float] = []
+    for x, y, name, color in ends:
+        ly = max(y, placed[-1] + gap) if placed else y
+        placed.append(ly)
+        fig.add_annotation(
+            x=x,
+            y=ly,
+            text=f"{name}  {_lakh(y)}",
+            showarrow=False,
+            xanchor="left",
+            xshift=6,
+            font={"color": color, "size": 12},
+        )
+    return _dark(fig, 440).update_layout(
+        yaxis_title="Fund value (₹)",
+        yaxis_tickformat=",.0f",
+        hovermode="x unified",
+        margin={"l": 10, "r": 150, "t": 30, "b": 10},
+    )
+
+
+def yearly_growth_fig(
+    results: list[dict[str, Any]], capital: float, benchmark: dict[str, Any] | None
+) -> go.Figure:
+    """Fund value at each year end, grouped by year, one bar per category."""
+    fig = go.Figure()
+    for i, res in enumerate(results):
+        years = [str(y["year"]) for y in res["yearly"]]
+        vals = [y["end_value"] for y in res["yearly"]]
+        fig.add_bar(
+            x=years,
+            y=vals,
+            name=f"Top {res['top_n']}",
+            marker_color=TOPN_COLORS[i % len(TOPN_COLORS)],
+            customdata=[y["return_pct"] for y in res["yearly"]],
+            hovertemplate=f"Top {res['top_n']} · %{{x}}<br>₹%{{y:,.0f}} (%{{customdata:+.1f}}% "
+            "in the year)<extra></extra>",
+        )
+    if benchmark:
+        fig.add_bar(
+            x=[str(y["year"]) for y in benchmark["yearly"]],
+            y=[y["end_value"] for y in benchmark["yearly"]],
+            name=f"{benchmark['symbol']} buy & hold",
+            marker_color=BENCH_COLOR,
+            marker_pattern_shape="/",
+            customdata=[y["return_pct"] for y in benchmark["yearly"]],
+            hovertemplate="%{x}<br>₹%{y:,.0f} (%{customdata:+.1f}% in the year)<extra></extra>",
+        )
+    fig.add_hline(y=capital, line={"color": "#475569", "dash": "dot"})
+    return _dark(fig, 420).update_layout(
+        barmode="group",
+        yaxis_title="Fund value at year end (₹)",
+        yaxis_tickformat=",.0f",
+        bargap=0.18,
+    )
+
+
+def pnl_hist_fig(trades: list[dict[str, Any]]) -> go.Figure:
+    """Net P&L % of closed trades: wins in emerald, losses in rose."""
+    df = pd.DataFrame([t for t in trades if t["status"] in ("WIN", "LOSS")])
+    fig = go.Figure()
+    if not df.empty:
+        lo, hi = float(df["pnl_pct"].min()), float(df["pnl_pct"].max())
+        size = max((hi - lo) / 40, 0.25)
+        for status, color in (("LOSS", "#fb7185"), ("WIN", "#34d399")):
+            part = df[df["status"] == status]
+            fig.add_histogram(
+                x=part["pnl_pct"],
+                name=f"{status} ({len(part)})",
+                marker_color=color,
+                xbins={"size": size},
+                hovertemplate="%{x}%: %{y} trades<extra></extra>",
+            )
+    return _dark(fig, 300).update_layout(
+        barmode="overlay", xaxis_title="Net P&L per trade (%)", yaxis_title="Trades"
+    )
+
+
+def income_fig(periods: list[dict[str, Any]], title: str) -> go.Figure:
+    """Realised income per period (month or year): profit in green, loss in red."""
+    x = [p["period"] for p in periods]
+    income = [p["income"] for p in periods]
+    fig = go.Figure()
+    fig.add_bar(
+        x=x,
+        y=income,
+        name="Income (closed trades)",
+        marker_color=[SUCCESS if v >= 0 else FAILURE for v in income],
+        customdata=[[p["trades"], p["wins"], p["return_pct"]] for p in periods],
+        hovertemplate="%{x}<br>Income ₹%{y:,.0f}<br>%{customdata[0]} trades closed "
+        "(%{customdata[1]} wins)<br>Fund %{customdata[2]:+.2f}% in the period<extra></extra>",
+    )
+    fig.add_scatter(
+        x=x,
+        y=[p["equity_change"] for p in periods],
+        name="Fund change incl. open positions",
+        mode="lines+markers",
+        line={"color": "#38bdf8", "width": 2},
+    )
+    return _dark(fig, 360).update_layout(
+        title=title, yaxis_title="₹", yaxis_tickformat=",.0f", bargap=0.2
+    )

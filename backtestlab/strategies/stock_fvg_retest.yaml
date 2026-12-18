@@ -1,0 +1,46 @@
+# Stock FVG Retest: buy the first dip into an unfilled bullish Fair Value Gap, in an uptrend.
+#
+# Idea: a 3-candle imbalance (low[t] > high[t-2], at least `min_size_atr` ATRs tall) marks a
+# price range the market skipped. While it is unfilled (no bar has traded through its bottom,
+# and it is younger than `max_age` bars) a later dip into it is a pull-back to buy, but only
+# when the close is above its EMA(`trend_len`). The bar that forms the gap is never its own
+# retest. Signal on the closed bar, fill at the next open. Long only.
+#
+# Risk: ATR stop `stop_atr` below the entry, `rr`-times-risk target, time exit after 60 bars.
+# A stop cannot protect against overnight gaps: the fill is the gap open, so position sizing
+# (risk ~0.5-1% of capital per trade) caps the loss. The position cap and market filter belong
+# to the Stock Trend Plan service.
+#
+# Backtest caveats (NIFTY 50, 2021-12..2026-12, Zerodha costs): the 3 ATR stop / 60 bar hold were
+# picked on 2021-12..2024-06; on the unseen 2024-07..2026-12 it made +9.4% vs +7.8% for
+# NIFTYBEES buy-and-hold. The universe is today's constituents (survivorship bias).
+#   backtestlab strategy run stock_fvg_retest RELIANCE TCS --tf 1D
+name: stock_fvg_retest
+aliases: [fvg_retest]
+title: Stock FVG Retest
+family: stock_fvg_retest
+version: 0.2.0
+description: Stock FVG Retest - dip into an unfilled bullish Fair Value Gap (3-candle imbalance) while the close is above its EMA; ATR stop, R target, time exit.
+timeframe: D1
+params:
+  trend_len: {default: 100, min: 10, max: 300, step: 10, description: Trend EMA length}
+  min_size_atr: {default: 0.5, min: 0, max: 3, step: 0.25, description: Min gap height in ATR(14) multiples}
+  max_age: {default: 40, min: 5, max: 200, step: 5, description: Retire a gap after this many bars}
+  vol_len: {default: 20, min: 10, max: 50, step: 5, description: Average volume length for the liquidity floor}
+  min_turnover: {default: 100000000, min: 20000000, max: 500000000, step: 20000000, description: Min average daily traded value in INR (1e8 = 10 crore)}
+  min_price: {default: 50, min: 10, max: 500, step: 10, description: Skip stocks priced below this INR}
+  stop_atr: {default: 3.0, min: 0.5, max: 6.0, step: 0.5, description: Initial stop in ATR(14) multiples}
+  rr: {default: 2.0, min: 0.5, max: 5.0, step: 0.5, description: Target in multiples of the stop distance}
+entry_long:
+  all:
+    - "close > EMA(trend_len, close)"
+    - "FVG(min_size_atr=min_size_atr, mitigation=full, max_age=max_age).bull_count > 0"
+    - "FVG(min_size_atr=min_size_atr, mitigation=full, max_age=max_age).fvg < 1"
+    - "low <= FVG(min_size_atr=min_size_atr, mitigation=full, max_age=max_age).bull_top"
+    - "average(volume, vol_len) * close > min_turnover"
+    - "close > min_price"
+exit:
+  stop_loss: { atr: stop_atr }
+  target: { rr: rr }
+  time_exit_bars: 60
+execution: same

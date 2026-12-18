@@ -101,6 +101,8 @@ class Registry[T]:
         """Non-Python plugin files by suffix (``.yaml`` rule strategies): each matching file in
         the built-in package dirs and plugin dirs is passed to its loader on discovery."""
         self._sources: dict[str, Path] = {}
+        self._aliases: dict[str, str] = {}
+        """Retired names -> current name, so saved configs and live settings keep working."""
 
     def add_file_loader(self, suffixes: tuple[str, ...], loader: Callable[[Path], None]) -> None:
         for suffix in suffixes:
@@ -168,14 +170,32 @@ class Registry[T]:
         self.add(name, cls)
         self._sources[name] = path
 
+    def add_alias(self, alias: str, target: str) -> None:
+        """Make ``alias`` resolve to the plugin ``target`` (hidden from :meth:`names`)."""
+        _check_name(alias)
+        if alias in self._items:
+            raise DuplicatePluginError(
+                f"{self.label} {alias!r} is a real plugin; it cannot also be an alias of {target!r}"
+            )
+        prev = self._aliases.get(alias)
+        if prev is not None and prev != target:
+            raise DuplicatePluginError(f"alias {alias!r} already points at {prev!r}")
+        self._aliases[alias] = target
+
+    def aliases_of(self, name: str) -> list[str]:
+        self.discover()
+        return sorted(a for a, t in self._aliases.items() if t == name)
+
     def unregister(self, name: str) -> None:
         self._items.pop(name, None)
         self._sources.pop(name, None)
+        self._aliases = {a: t for a, t in self._aliases.items() if t != name}
 
     def clear(self) -> None:
         """Forget all plugins and force re-discovery on next lookup (for tests)."""
         self._items.clear()
         self._sources.clear()
+        self._aliases.clear()
         self._discovered = False
 
     # ---------------------------------------------------------------- discovery
@@ -222,8 +242,9 @@ class Registry[T]:
     # ---------------------------------------------------------------- lookup
 
     def get(self, name: str) -> type[T]:
-        if name not in self._items:
+        if name not in self._items and name not in self._aliases:
             self.discover()
+        name = self._aliases.get(name, name)
         try:
             return self._items[name]
         except KeyError:
@@ -258,7 +279,7 @@ class Registry[T]:
 
     def __contains__(self, name: object) -> bool:
         self.discover()
-        return name in self._items
+        return name in self._items or name in self._aliases
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.names())

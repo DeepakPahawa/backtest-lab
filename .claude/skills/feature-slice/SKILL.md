@@ -1,6 +1,6 @@
 ---
 name: feature-slice
-description: Build a new analysis or simulator end to end in backtest-lab — service + pydantic request, FastAPI route, Streamlit dashboard page, optional CLI/script, tests — following the BTST and ETF Top-N pattern. Use when the user wants a new page, simulation, scanner or report exposed in the app.
+description: Build a new analysis or simulator end to end in backtest-lab — service + pydantic request, FastAPI route, React page (and/or Streamlit page), optional CLI/script, tests — following the BTST and ETF Top-N pattern. Use when the user wants a new page, simulation, scanner or report exposed in the app.
 argument-hint: "<feature name> <what it computes>"
 ---
 Build feature slice: $ARGUMENTS
@@ -19,9 +19,18 @@ Reference implementation (read the smallest pieces you need, not whole files):
 4. **API** `backtestlab/api/routes/<name>.py` with `router = APIRouter(prefix="/<name>")`, then add
    the module to the import and the router tuple in `api/app.py:create_app`. Add a case to
    `tests/api/test_api.py` if routes there are covered.
-5. **Dashboard** `backtestlab/dashboard/views/<name>.py` exposing `render()`, calling the API via
+5. **Contract** `make api-types` (regenerates `frontend/openapi.json` + `src/api/schema.d.ts`).
+   Prefer a pydantic `response_model` on the route so the React side gets real types.
+6. **React page** (the default UI): hook in `frontend/src/api/hooks.ts` (POST → job id →
+   poll `/jobs/{id}` with `refetchInterval`), page `frontend/src/pages/<Name>.tsx`, add it to
+   `NAV` and `<Routes>` in `src/App.tsx`. Reference: `pages/RunDetail.tsx`. Follow
+   `.claude/rules/frontend.md` (IST via `lib/format.ts`, no bare fetch).
+7. **Streamlit** (only while it is still kept in parity) `backtestlab/dashboard/views/<name>.py` `backtestlab/dashboard/views/<name>.py` exposing `render()`, calling the API via
    `get_api()`; charts in `dashboard/charts.py`, colours in `theme.py`. Register an `st.Page` in
    `dashboard/app.py`.
-6. Checks: `test-runner` agent on the new files; `lookahead-auditor` agent on the service.
-7. Visual check: start the `api` and `dashboard` launch configs and open `/<url_path>`.
-8. Report: endpoint, page URL, rules summary, what is not verified.
+8. Checks: `test-runner` agent on the new files (it also runs `web-check` for frontend/);
+   `lookahead-auditor` agent on the service.
+9. Visual check: start the `api` and `web` launch configs and open `http://localhost:5173/<route>`.
+10. Report: endpoint, page URL, rules summary, what is not verified.
+
+> Any page that runs a strategy on a group must offer a strategy picker (with params) and optional From / To year: follow `.claude/rules/strategy-pages.md` and `services/trend_options.py`.

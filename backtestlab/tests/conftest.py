@@ -29,3 +29,18 @@ def make_bars(n: int = 10, start: str = "2024-01-01 09:15", freq: str = "15min")
 @pytest.fixture
 def bars() -> pd.DataFrame:
     return make_bars()
+
+
+@pytest.fixture(autouse=True)
+def browser_opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """No test may open a real browser; the URLs a test would have opened are returned."""
+    import webbrowser
+
+    opened: list[str] = []
+
+    def fake_open(url: str, *args: object, **kwargs: object) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", fake_open)
+    return opened

@@ -19,3 +19,8 @@ def runs() -> list[dict[str, Any]]:
 @router.post("", summary="Replay a BTST run with a starting capital and stock filters")
 def run(req: svc.BtstRequest) -> dict[str, Any]:
     return svc.run_btst(req)
+
+
+@router.post("/exit-grid", summary="Final amount for every target x stop pair")
+def exit_grid(req: svc.BtstRequest) -> dict[str, Any]:
+    return svc.exit_grid(req)

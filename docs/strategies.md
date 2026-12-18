@@ -32,6 +32,12 @@ machine output.
 | `pattern_breakout` | py | Double bottom / inverse H&S breakout; stop at invalidation, target the measured move |
 | `sma_crossover_future` | py | `sma_crossover` signals executed in the near-month future |
 | `sma_crossover_option` | py | `sma_crossover` signals executed by buying the ATM weekly CE / PE |
+| `etf_trend` | yaml | **ETF Trend**: EMA 9/26 cross up + RSI > 50, sell when EMA 9 crosses back below 26 (was `etf_ema_rsi_trend`) |
+| `etf_income` | yaml | **ETF Income**: same entry, sell at `target_pct` (default 5%), no stop. One strategy for every +N% variant; `ema_rsi_cross`, `etf_ema_rsi_5pct` and `etf_ema_rsi_nifty_sma` are aliases of it |
+| `stock_trend_income` | yaml | **Stock Trend Income**: close above the prior 55-day high on 1.5x volume inside an SMA 50/200 uptrend with positive 6M momentum; liquidity floor, ATR stop, ATR trailing stop, exit under EMA 50 |
+| `stock_fvg_retest` | yaml | **Stock FVG Retest**: any dip into an unfilled bullish Fair Value Gap above EMA 100, bought at the next open; ATR stop, 2R target |
+| `stock_fvg_confirm` | yaml | **Stock FVG Confirm** (Model A): first dip into a *quality* bullish FVG (daily; displacement, body share, break of structure) that closes back above the gap's 50% line; buy next open, stop under the gap, 2R target, 60-day time exit |
+| `stock_fvg_limit` | yaml | **Stock FVG Limit** (Model B): a limit buy at the 50% line of a new quality bullish FVG, working `limit_bars` sessions; same exits as Model A, so the two compare entries only |
 | `rsi_ema_pullback` | yaml | 4H RSI crossing up from oversold while D1 EMA50 > EMA200 |
 | `any_instrument_trend` | yaml | Close-only D1 rule (EMA50 > EMA200, RSI crossing back up through 40); no volume/ATR, so it runs on stocks, indices, ETFs and NAV-only series. Pass several symbols to run a set: `strategy run any_instrument_trend RELIANCE NIFTYBEES "NIFTY 50"` |
 
@@ -166,13 +172,22 @@ entry_short: ...                # optional
 exit_long: "RSI(rsi_len) > 70"  # optional indicator exit (exit_short too)
 exit:
   stop_loss: { atr: 2.0 }       # or {pct: 2} / {points: 10} / {pattern: invalidation}
+                                # or {level: "FVG(...).bull_bottom - ATR(14)"} (signal-bar price)
   target:   { rr: 2.0 }         # or {pct} / {points} / {atr} / {pattern: target}
   trailing_stop: { atr: 3 }     # or {pct} / {points}, optional activate_pct
   time_exit_bars: 20
   end_of_day: true              # or "15:15"
 patterns: { double_bottom: { tolerance_pct: 3 } }   # detector params, optional
+entry_limit: "FVG(mitigation=full).bull_mid"   # optional: limit buy at this price (long only)
+entry_limit_bars: 10            # sessions it works from the next bar (number or param name)
 execution: same                 # or future / option / {type: option, strike: ATM}
 ```
+
+`entry_limit` and `stop_loss: {level}` are price expressions read on the signal bar's close. A
+limit buy fills at the open if the bar opens at or below the limit, else at the limit if the low
+trades below it (a bare touch is not a fill), else it keeps working until `entry_limit_bars` run out. A bar where the value is NaN
+gives no entry / no stop. The Stock Trend Plan applies both; it skips a buy whose fill would be at
+or below the level stop (the setup already failed), and the ETF Trend Plan refuses them (422).
 
 A condition is a string, or an `all:` / `any:` / `not:` block, nested freely.
 
@@ -190,7 +205,7 @@ ever `eval`-ed, and only the names below exist.
 - **Bars ago**: `x[1]` is the previous bar (`x[0]` = now); `x[D1][1]` / `x[1][D1]` combine.
 - **Operators**: `+ - * /`, `< <= > >= == !=`, `and or not` (`&& || !` too), parentheses.
 - **Functions**: `crossover(a, b)`, `crossunder(a, b)`, `cross(a, b)`, `above`, `below`,
-  `rising(a, n=1)`, `falling(a, n=1)`, `highest(a, n)`, `lowest(a, n)`, `change(a, n=1)`,
+  `rising(a, n=1)`, `falling(a, n=1)`, `highest(a, n)`, `lowest(a, n)`, `average(a, n)`, `change(a, n=1)`,
   `pct_change(a, n=1)`, `slope(a, n=1)`, `prev(a, n=1)`, `abs`, `min`, `max`,
   `between(a, lo, hi)`.
 - **Patterns**: `pattern(double_bottom, within=0, direction=long)` is true on the bar a pattern

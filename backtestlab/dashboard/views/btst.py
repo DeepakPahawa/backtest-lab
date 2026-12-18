@@ -41,10 +41,10 @@ def render() -> None:
     st.title("BTST")
     theme.hero(
         "Buy today, sell tomorrow",
-        "Every signal of <b>btst_momentum</b> bought at the daily close and sold at the next "
-        "session's open. One cash pool: each day it is split equally across that day's signals.",
+        "Every signal of <b>btst_momentum</b> bought at the daily close and sold the next "
+        "day: at the open, on a target / stop loss, or at the next close. One cash pool: "
+        "each day it is split equally across that day's signals.",
     )
-    _rules()
     try:
         runs = api.get("/btst/runs")
     except ApiError as exc:
@@ -57,6 +57,8 @@ def render() -> None:
         )
         return
 
+    exit_body = _exit_controls()
+    _rules(exit_body)
     theme.section("Money and frictions")
     c1, c2, c3 = st.columns([3, 2, 2])
     run = c1.selectbox(
@@ -124,6 +126,7 @@ def render() -> None:
         "max_pct_of_turnover": liq or None,
         "slippage_pct": slip,
         "tax_pct": tax,
+        **exit_body,
     }
     for k, v in (("start", start), ("end", end)):
         if isinstance(v, date):
@@ -136,6 +139,7 @@ def render() -> None:
         st.error(str(exc))
         return
     _show(res)
+    _grid(api, body)
 
 
 def _filters(api: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -279,6 +283,7 @@ def _show(res: dict[str, Any]) -> None:
         "after charges and slippage.</div>",
         unsafe_allow_html=True,
     )
+    _exit_breakdown(res)
     _why_big_years(r["by_year"])
     _reality(res)
     theme.section("Pool value")
@@ -320,7 +325,98 @@ def _show(res: dict[str, Any]) -> None:
     _caveats()
 
 
-def _rules() -> None:
+EXIT_TIMES = [f"{m // 60:02d}:{m % 60:02d}" for m in range(9 * 60 + 20, 15 * 60 + 31, 5)]
+
+
+def _exit_controls() -> dict[str, Any]:
+    theme.section("Exit rule")
+    mode = st.radio(
+        "Sell",
+        ["next_open", "intraday", "next_day"],
+        format_func={
+            "next_open": "At the next open (no stop loss, no target)",
+            "intraday": "Next morning on a target or stop loss (5-minute data)",
+            "next_day": "Next day on a target or stop loss, else at its close (daily data)",
+        }.get,
+        horizontal=True,
+        key="btst.exit_mode",
+    )
+    if mode == "next_open":
+        return {"exit_mode": "next_open"}
+    day = mode == "next_day"
+    k = "btst.day_" if day else "btst."  # separate defaults for the two modes
+    c1, c2, c3 = st.columns(3)
+    use_t = c1.toggle("Target", True, key=f"{k}use_target")
+    target = c1.number_input(
+        "Target % above the buy price",
+        0.1,
+        50.0,
+        2.0 if day else 1.0,
+        0.25,
+        key=f"{k}target",
+        disabled=not use_t,
+    )
+    use_s = c2.toggle("Stop loss", not day, key=f"{k}use_stop")
+    stop = c2.number_input(
+        "Stop loss % below the buy price",
+        0.1,
+        50.0,
+        2.0 if day else 1.0,
+        0.25,
+        key=f"{k}stop",
+        disabled=not use_s,
+    )
+    if day:
+        c3.markdown(
+            '<div class="bl-note">Otherwise sold at the next day\'s closing price.</div>',
+            unsafe_allow_html=True,
+        )
+        return {
+            "exit_mode": "next_day",
+            "target_pct": target if use_t else None,
+            "stop_pct": stop if use_s else None,
+        }
+    exit_by = c3.selectbox(
+        "Otherwise sell at",
+        EXIT_TIMES,
+        index=EXIT_TIMES.index("10:00"),
+        key="btst.exit_by",
+        help="The video exits between 9:15 and 10:00. The 5-minute bar ending at this time "
+        "gives the price.",
+    )
+    return {
+        "exit_mode": "intraday",
+        "target_pct": target if use_t else None,
+        "stop_pct": stop if use_s else None,
+        "exit_by": exit_by,
+    }
+
+
+def _rules(exit_body: dict[str, Any]) -> None:
+    if exit_body["exit_mode"] == "intraday":
+        tg, sp, by = exit_body["target_pct"], exit_body["stop_pct"], exit_body["exit_by"]
+        exit_rows: list[list[Any]] = [
+            ["Target", f"+{tg:g}% above the buy price, from 9:15" if tg else ("None", "neg")],
+            ["Stop loss", f"-{sp:g}% below the buy price, from 9:15" if sp else ("None", "neg")],
+            ["Gap", "If the stock opens beyond the target or stop, sold at that open price"],
+            ["Both in one bar", "If a 5-minute bar touches both, counted as the stop (cautious)"],
+            ["Otherwise", f"Sold at the {by} price"],
+        ]
+    elif exit_body["exit_mode"] == "next_day":
+        tg, sp = exit_body["target_pct"], exit_body["stop_pct"]
+        exit_rows = [
+            ["Target", f"+{tg:g}% above the buy price, all next day" if tg else ("None", "neg")],
+            ["Stop loss", f"-{sp:g}% below the buy price, all next day" if sp else ("None", "neg")],
+            ["Gap", "If the stock opens beyond the target or stop, sold at that open price"],
+            ["Both in one day", "The daily bar cannot say which came first: counted as the stop"],
+            ["Otherwise", "Sold at the next day's closing price"],
+        ]
+    else:
+        exit_rows = [
+            [("Stop loss", "neg"), ("None: the video gives no stop-loss rule", "neg")],
+            [("Target", "neg"), ("None: no profit target", "neg")],
+            ["Sell", "At the next session's opening price, whatever it is"],
+        ]
     theme.section("How a trade works")
     theme.table(
         ["Step", "Rule"],
@@ -330,11 +426,126 @@ def _rules() -> None:
             ["", "Open above yesterday's open, close above yesterday's close"],
             ["", "Today's high ≥ 90% of the highest high of the last 250 sessions"],
             ["Buy", "At the day's closing price (stands in for 3:10-3:15 PM)"],
-            [("Stop loss", "neg"), ("None: the video gives no stop-loss rule", "neg")],
-            [("Target", "neg"), ("None: no profit target", "neg")],
-            ["Sell", "At the next session's opening price, whatever it is"],
+            *exit_rows,
             ["Holding", "One night: every position is closed before the next entries"],
         ],
+    )
+
+
+REASONS = {
+    "TARGET": "Target hit",
+    "STOP": "Stop loss hit",
+    "BOTH": "Reached both in one day: counted as the stop",
+    "TIME": "Sold at the set time",
+    "CLOSE": "Sold at the next day's close",
+    "NEXT_OPEN": "Sold at the next open",
+    "NO_DATA": "No 5-minute data: sold at the next open",
+}
+
+
+def _exit_breakdown(res: dict[str, Any]) -> None:
+    ex = res["exit"]
+    rows = res["result"]["exits"]
+    if ex["mode"] == "next_open":
+        return
+    theme.section("How trades were closed")
+    cov = ex["intraday_coverage_pct"]
+    if ex["mode"] == "next_day" and cov < 99.5:
+        st.warning(f"Only {cov:.1f}% of trades have a daily bar for the next day.")
+    elif ex["mode"] == "intraday" and cov < 99.5:
+        st.warning(
+            f"Only {cov:.1f}% of trades have 5-minute data for the morning after; the rest are "
+            "sold at the next open. Fetch it with `uv run python scripts/fetch_btst_intraday.py`."
+        )
+    theme.table(
+        ["Exit", "Trades", "Share", "Avg move", "Avg net/trade", "Profit"],
+        [
+            [
+                REASONS.get(e["reason"], e["reason"]),
+                f"{e['trades']:,}",
+                _pct(e["share_pct"], 1, signed=False),
+                (_pct(e["avg_gross_pct"], 2), theme.sign_class(e["avg_gross_pct"])),
+                (_pct(e["avg_ret_pct"], 2), theme.sign_class(e["avg_ret_pct"])),
+                (theme.arrow(inr(e["profit"]), e["profit"]), theme.sign_class(e["profit"])),
+            ]
+            for e in rows
+        ],
+    )
+    st.markdown(
+        '<div class="bl-note">Avg move is the price change from the buy to the sale; avg '
+        "net/trade also takes off charges and slippage. A stop loss can lose more than its "
+        "level when the stock opens below it.</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _grid(api: Any, body: dict[str, Any]) -> None:
+    theme.section("Compare targets and stop losses")
+    st.caption(
+        "Every pair below with your other settings (money, frictions, filters, sell-by time)."
+    )
+    day = body.get("exit_mode") == "next_day"
+    slot = "btst.grid_day" if day else "btst.grid"
+    if day:
+        st.caption("Next-day exits: hold through the next session, else sell at its close.")
+    if st.button("Compare", key="btst.grid_go"):
+        try:
+            with st.spinner("Replaying every exit rule..."):
+                st.session_state[slot] = api.post("/btst/exit-grid", body)
+        except ApiError as exc:
+            st.error(str(exc))
+            return
+    grid = st.session_state.get(slot)
+    if not grid:
+        return
+    cells = grid["cells"]
+    base = next(c for c in cells if c["mode"] == "next_open")
+    st.markdown(
+        f'<div class="bl-note">Sell at the next open (no stop, no target): '
+        f"<b>{inr(base['final'])}</b>, {_pct(base['success_pct'], 1, False)} successful, "
+        f"{_pct(base['avg_net_ret_pct'], 2)} per trade.</div>",
+        unsafe_allow_html=True,
+    )
+    pairs = [c for c in cells if c["mode"] != "next_open"]
+    targets = list(dict.fromkeys(c["target_pct"] for c in pairs))
+    stops = list(dict.fromkeys(c["stop_pct"] for c in pairs))
+    look = {(c["target_pct"], c["stop_pct"]): c for c in pairs}
+    by = (
+        "else sell at the next day's close"
+        if grid["mode"] == "next_day"
+        else (f"sell by {grid['exit_by']}")
+    )
+
+    def lab(v: float | None, sign: str) -> str:
+        return f"{sign}{v:g}%" if v else "none"
+
+    for title, key, f in (
+        ("Final amount", "final", inr),
+        ("Success rate", "success_pct", lambda v: _pct(v, 1, False)),
+    ):
+        st.markdown(f"**{title}** (rows: target, columns: stop loss; {by})")
+        theme.table(
+            ["Target \\ Stop", *[lab(sp, "-") for sp in stops]],
+            [
+                [
+                    (lab(tg, "+"), "pos"),
+                    *[
+                        (
+                            f(look[(tg, sp)][key]),
+                            theme.sign_class((look[(tg, sp)]["final"] or 0) - body["capital"])
+                            if key == "final"
+                            else "",
+                        )
+                        for sp in stops
+                    ],
+                ]
+                for tg in targets
+            ],
+        )
+    st.markdown(
+        '<div class="bl-note">Picking the best cell after seeing this table is fitting the '
+        "past: expect less from it live.</div>",
+        unsafe_allow_html=True,
     )
 
 
