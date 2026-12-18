@@ -83,6 +83,7 @@ export function TrendOptions({
     if (info && !value.strategy) onChange({ ...value, strategy: info.default_strategy })
   }, [info, value, onChange])
 
+  const chosen = value.entry_filters ?? [] // a choice saved before filters existed has none
   const schema = plugins.data?.strategies?.find((p) => p.name === strategy)?.params_schema
   const props = Object.entries(schema?.properties ?? {})
   const years =
@@ -129,6 +130,49 @@ export function TrendOptions({
         {yearSelect('start_year', 'From year', 'First stored year')}
         {yearSelect('end_year', 'To year', 'Last stored year')}
       </div>
+      {(info?.entry_filters?.length ?? 0) > 0 && (
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-ink-3">
+            Entry filters · the buy signal must also pass every one you tick
+          </legend>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {info!.entry_filters!.map((f) => (
+              <label
+                key={f.name}
+                className="flex items-center gap-2 text-sm text-ink-2"
+                title={f.description}
+              >
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(f.name)}
+                  onChange={(e) =>
+                    onChange({
+                      ...value,
+                      entry_filters: e.target.checked
+                        ? [...chosen, f.name]
+                        : chosen.filter((n) => n !== f.name),
+                    })
+                  }
+                />
+                {f.title}
+              </label>
+            ))}
+            <label className="flex items-center gap-2 text-sm text-ink-2">
+              within
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={value.filter_within ?? 10}
+                onChange={(e) => onChange({ ...value, filter_within: Number(e.target.value) })}
+                className={`${INPUT} w-20`}
+                aria-label="Filter look-back in bars"
+              />
+              bars
+            </label>
+          </div>
+        </fieldset>
+      )}
       {props.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {props.map(([name, s]) => (

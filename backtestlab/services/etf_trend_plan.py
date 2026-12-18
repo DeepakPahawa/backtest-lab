@@ -51,8 +51,10 @@ from backtestlab.services.trend_options import (
     DEFAULT_TARGET_PCT,
     StrategyChoice,
     build_strategy,
+    filters_key,
     options,
     params_key,
+    parse_filters_key,
     resolve_target,
     window,
 )
@@ -181,9 +183,11 @@ def _meta_text(ctx: Any) -> dict[str, str]:
 
 
 @lru_cache(maxsize=2)
-def _panel(symbols: tuple[str, ...], exch: str, strategy_name: str, params: str) -> Panel:
+def _panel(
+    symbols: tuple[str, ...], exch: str, strategy_name: str, params: str, filters: str = ""
+) -> Panel:
     ctx = get_ctx()
-    strategy = build_strategy(strategy_name, json.loads(params))
+    strategy = build_strategy(strategy_name, json.loads(params), *parse_filters_key(filters))
     if strategy.values:
         raise ServiceError(
             f"{strategy_name} uses a limit entry or a level stop: run it on the Stock Trend Plan",
@@ -706,7 +710,13 @@ def run_trend_plan(req: TrendPlanRequest) -> dict[str, Any]:
     symbols = resolve_symbols(ctx, UniverseSelector(name="ETF"))
     if not symbols:
         raise ServiceError("The ETF universe has no symbols", 422)
-    panel = _panel(tuple(sorted(symbols)), "NSE", req.strategy, params_key(req.strategy_params))
+    panel = _panel(
+        tuple(sorted(symbols)),
+        "NSE",
+        req.strategy,
+        params_key(req.strategy_params),
+        filters_key(req),
+    )
     chosen = None if req.symbols is None else {x.strip().upper() for x in req.symbols}
     allowed = [i for i, s in enumerate(panel.symbols) if chosen is None or s in chosen]
     if not allowed:

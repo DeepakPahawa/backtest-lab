@@ -40,6 +40,7 @@ machine output.
 | `stock_fvg_limit` | yaml | **Stock FVG Limit** (Model B): a limit buy at the 50% line of a new quality bullish FVG, working `limit_bars` sessions; same exits as Model A, so the two compare entries only |
 | `rsi_ema_pullback` | yaml | 4H RSI crossing up from oversold while D1 EMA50 > EMA200 |
 | `any_instrument_trend` | yaml | Close-only D1 rule (EMA50 > EMA200, RSI crossing back up through 40); no volume/ATR, so it runs on stocks, indices, ETFs and NAV-only series. Pass several symbols to run a set: `strategy run any_instrument_trend RELIANCE NIFTYBEES "NIFTY 50"` |
+| `any_rsi_divergence` | yaml | **RSI Divergence**: a confirmed bullish RSI divergence (price lower low, RSI higher low; swing lows known `pivot_right` bars later), bought on a close above the prior high within `confirm_bars`; optional hidden divergence above EMA 100; ATR stop, R target, RSI > 70 exit, 40-bar time exit. Stocks and ETFs. Walk-forward 2010-2026: thin edge on NIFTY 50 (OOS PF ~1.1), none on NEXT 50 or ETFs; better used as a filter (below) |
 
 Timeframes are 1H, 4H, 1D, 1W and 1M (`H1`, `H4`, `D1`, `W1`, `MN1` also parse). There is no
 2H timeframe, so the VWAP strategy runs on 1H or 4H.
@@ -219,6 +220,37 @@ at the problem:
 rsi_ema_pullback.yaml: entry_long: Unknown timeframe 'H2'. Valid: 1min, ..., 1H, 4H, 1D, 1W, 1M
     EMA(50)[H2] > close
            ^
+```
+
+## Entry filters (reuse a condition with any strategy)
+
+A filter is one rule expression ANDed into a strategy's buy signal. Two ways to use one:
+
+**In the app** (ETF / Stock Trend Plan, *Entry filters* under the strategy): tick any of the
+filters below and set *within N bars*. The chosen strategy's buy signal then counts only on bars
+where every ticked filter is true; its exits are unchanged. The catalogue is
+`services/trend_filters.py` (add a filter there and it shows on both pages).
+
+| Filter | Rule (`{within}` = the bars you set) |
+|---|---|
+| Bullish RSI divergence | `RSI_DIV().bull_age <= {within}` |
+| Hidden bullish RSI divergence | `RSI_DIV().hidden_bull_age <= {within}` |
+| Any bullish RSI divergence | `RSI_DIV().bull_age <= {within} or RSI_DIV().hidden_bull_age <= {within}` |
+| No bearish RSI divergence | `not (RSI_DIV().bear_age <= {within})` |
+
+**In a YAML strategy**: add the same expression to `entry_long` (or use it in `exit_long`, e.g.
+sell on `RSI_DIV().bear == 1`). `RSI_DIV(...)` takes `rsi_len`, `pivot_left`, `pivot_right`,
+`min_gap`, `max_gap`, `min_rsi_diff`, `os_level`, `ob_level`; its columns are `bull`,
+`hidden_bull`, `bear`, `hidden_bear` (1 on the confirmation bar), the matching `*_age` (bars
+since), and `bull_low` / `hidden_bull_low` / `bear_high` / `hidden_bear_high`. Exact rules:
+`indicators/rsi_divergence.py`.
+
+```yaml
+entry_long:
+  all:
+    - "crossover(EMA(9, close), EMA(26, close))"
+    - "RSI_DIV().bull_age <= 10"            # only after a bullish divergence
+exit_long: "RSI_DIV().bear == 1"            # or sell on a bearish one
 ```
 
 ## Execution: what gets traded

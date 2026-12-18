@@ -2002,6 +2002,17 @@ export interface components {
              */
             end_year?: number | null;
             /**
+             * Entry Filters
+             * @description Entry filters ANDed into the strategy's buy signal (services/trend_filters)
+             */
+            entry_filters?: string[];
+            /**
+             * Filter Within
+             * @description Filter look-back in bars
+             * @default 10
+             */
+            filter_within: number;
+            /**
              * Max Missed
              * @description Most recent missed signals to list in the ledger (all are counted and summed in by_sector). A full NIFTY 500 run misses tens of thousands, ~50 MB of JSON.
              * @default 1000
@@ -2125,6 +2136,17 @@ export interface components {
              * @description Last year
              */
             end_year?: number | null;
+            /**
+             * Entry Filters
+             * @description Entry filters ANDed into the strategy's buy signal (services/trend_filters)
+             */
+            entry_filters?: string[];
+            /**
+             * Filter Within
+             * @description Filter look-back in bars
+             * @default 10
+             */
+            filter_within: number;
             /**
              * Nifty Filter
              * @default true

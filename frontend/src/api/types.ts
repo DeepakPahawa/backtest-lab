@@ -112,6 +112,8 @@ export interface JsonSchema {
 export interface TrendOptionsInfo {
   default_strategy: string
   strategies: { name: string; summary: string }[]
+  /** Entry filters any strategy's buy signal can be required to pass (services/trend_filters). */
+  entry_filters?: { name: string; title: string; description: string; rule: string }[]
   first_year: number | null
   last_year: number | null
 }
@@ -129,6 +131,8 @@ export interface TrendPlanRequest {
   strategy_params: Record<string, number | string | boolean>
   start_year: number | null
   end_year: number | null
+  entry_filters: string[]
+  filter_within: number
 }
 
 export interface TrendPlanPeriod {
@@ -217,6 +221,8 @@ export interface StockTrendPlanRequest {
   strategy_params: Record<string, number | string | boolean>
   start_year: number | null
   end_year: number | null
+  entry_filters: string[]
+  filter_within: number
 }
 
 export interface SectorRow {

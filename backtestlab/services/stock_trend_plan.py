@@ -47,8 +47,10 @@ from backtestlab.services.trend_options import (
     STOCK_DEFAULT_STRATEGY,
     StrategyChoice,
     build_strategy,
+    filters_key,
     options,
     params_key,
+    parse_filters_key,
     window,
 )
 from backtestlab.services.universes import UniverseSelector, resolve_items, sector_map
@@ -108,9 +110,11 @@ def _nifty_series(ctx: Any) -> pd.Series | None:
 
 
 @lru_cache(maxsize=2)
-def _panel(symbols: tuple[str, ...], strategy_name: str, params: str) -> etf.Panel:
+def _panel(
+    symbols: tuple[str, ...], strategy_name: str, params: str, filters: str = ""
+) -> etf.Panel:
     ctx = get_ctx()
-    strategy = build_strategy(strategy_name, json.loads(params))
+    strategy = build_strategy(strategy_name, json.loads(params), *parse_filters_key(filters))
     plan = ExitPlan.from_strategy(strategy)
     mom_len = int(getattr(strategy.params, "mom_len", 126))
     sectors = {r["symbol"]: r["sector"] or "Unclassified" for r in _rows(ctx)}
@@ -257,7 +261,10 @@ def run_stock_trend_plan(req: StockTrendPlanRequest) -> dict[str, Any]:
     if not rows:
         raise ServiceError("The NIFTY 500 universe has no symbols", 422)
     panel = _panel(
-        tuple(sorted(r["symbol"] for r in rows)), req.strategy, params_key(req.strategy_params)
+        tuple(sorted(r["symbol"] for r in rows)),
+        req.strategy,
+        params_key(req.strategy_params),
+        filters_key(req),
     )
     chosen = None if req.symbols is None else {x.strip().upper() for x in req.symbols}
     wanted = None if req.sectors is None else set(req.sectors)

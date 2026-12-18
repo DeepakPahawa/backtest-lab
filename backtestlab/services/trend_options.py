@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 from backtestlab.core import registry
 from backtestlab.core.timeframe import Timeframe
 from backtestlab.sdk.rules import RuleStrategy
+from backtestlab.services import trend_filters
 from backtestlab.services.common import ServiceError
 
 DEFAULT_STRATEGY = "etf_income"
@@ -39,6 +40,13 @@ class StrategyChoice(BaseModel):
     end_year: int | None = Field(default=None, ge=1990, le=2100, description="Last year")
     start: date | None = None
     end: date | None = None
+    entry_filters: list[str] = Field(
+        default_factory=list,
+        description="Entry filters ANDed into the strategy's buy signal (services/trend_filters)",
+    )
+    filter_within: int = Field(
+        default=trend_filters.DEFAULT_WITHIN, ge=0, le=60, description="Filter look-back in bars"
+    )
 
     @model_validator(mode="after")
     def _years_in_order(self) -> StrategyChoice:
@@ -46,10 +54,30 @@ class StrategyChoice(BaseModel):
             raise ValueError("end_year is before start_year")
         return self
 
+    @model_validator(mode="after")
+    def _known_filters(self) -> StrategyChoice:
+        if bad := trend_filters.unknown(self.entry_filters):
+            raise ValueError(f"unknown entry filter(s): {', '.join(bad)}")
+        return self
+
 
 def params_key(params: dict[str, Any]) -> str:
     """Hashable form of the strategy parameters (cache key of the panels)."""
     return json.dumps(params, sort_keys=True, default=str)
+
+
+def filters_key(req: StrategyChoice) -> str:
+    """Hashable form of the entry filters (the other half of the panel cache key)."""
+    if not req.entry_filters:
+        return ""
+    return json.dumps({"filters": sorted(req.entry_filters), "within": req.filter_within})
+
+
+def parse_filters_key(key: str) -> tuple[list[str], int]:
+    if not key:
+        return [], trend_filters.DEFAULT_WITHIN
+    data = json.loads(key)
+    return list(data["filters"]), int(data["within"])
 
 
 def window(req: StrategyChoice) -> tuple[date | None, date | None]:
@@ -71,8 +99,15 @@ def resolve_target(req: Any) -> float:
     return float(own) if own else DEFAULT_TARGET_PCT
 
 
-def build_strategy(name: str, params: dict[str, Any]) -> RuleStrategy:
-    """Instantiate the chosen strategy; it must be a daily rule strategy with ``entry_long``."""
+def build_strategy(
+    name: str,
+    params: dict[str, Any],
+    filters: list[str] | None = None,
+    within: int = trend_filters.DEFAULT_WITHIN,
+) -> RuleStrategy:
+    """Instantiate the chosen strategy; it must be a daily rule strategy with ``entry_long``.
+
+    ``filters`` (names from :mod:`trend_filters`) are ANDed into its ``entry_long``."""
     try:
         strategy = registry.strategies.create(name, dict(params))
     except registry.UnknownPluginError as exc:
@@ -83,7 +118,7 @@ def build_strategy(name: str, params: dict[str, Any]) -> RuleStrategy:
         raise ServiceError(f"{name} has no entry_long rule, so it gives no buy signal", 422)
     if strategy.primary_timeframe() not in (None, D1):
         raise ServiceError(f"{name} is not a daily (D1) strategy", 422)
-    return strategy
+    return trend_filters.apply(strategy, list(filters or []), within)
 
 
 def eligible_strategies() -> list[dict[str, Any]]:
@@ -118,5 +153,6 @@ def options(ctx: Any, keys: list[str], default: str = DEFAULT_STRATEGY) -> dict[
     return {
         "default_strategy": default,
         "strategies": eligible_strategies(),
+        "entry_filters": trend_filters.describe(),
         **data_years(ctx, keys),
     }

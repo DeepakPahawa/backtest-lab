@@ -2,7 +2,10 @@
 
 Built in: `sma`, `ema`, `rsi`, `vwap`, `atr`, `fvg` (Fair Value Gap with optional displacement / body-share / break-of-structure filters,
 50% line `bull_mid` and first-retest flag `bull_fresh`; exact rules in the docstring of
-`indicators/fvg.py`). List them with their params:
+`indicators/fvg.py`), `rsi_div` (regular / hidden RSI divergence between consecutive fractal swing
+points, stamped on the bar the second swing is confirmed; `indicators/rsi_divergence.py`, used by
+the entry filters in [strategies.md](strategies.md#entry-filters-reuse-a-condition-with-any-strategy)).
+List them with their params:
 
 ```bash
 backtestlab indicators list

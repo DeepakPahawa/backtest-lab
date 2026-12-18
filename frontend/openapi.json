@@ -2139,6 +2139,22 @@
             "description": "Last year",
             "title": "End Year"
           },
+          "entry_filters": {
+            "description": "Entry filters ANDed into the strategy's buy signal (services/trend_filters)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Filters",
+            "type": "array"
+          },
+          "filter_within": {
+            "default": 10,
+            "description": "Filter look-back in bars",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Filter Within",
+            "type": "integer"
+          },
           "max_missed": {
             "default": 1000,
             "description": "Most recent missed signals to list in the ledger (all are counted and summed in by_sector). A full NIFTY 500 run misses tens of thousands, ~50 MB of JSON.",
@@ -2434,6 +2450,22 @@
             ],
             "description": "Last year",
             "title": "End Year"
+          },
+          "entry_filters": {
+            "description": "Entry filters ANDed into the strategy's buy signal (services/trend_filters)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Entry Filters",
+            "type": "array"
+          },
+          "filter_within": {
+            "default": 10,
+            "description": "Filter look-back in bars",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Filter Within",
+            "type": "integer"
           },
           "nifty_filter": {
             "default": true,

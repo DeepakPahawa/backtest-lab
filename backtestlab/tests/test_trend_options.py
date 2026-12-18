@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
@@ -65,3 +66,38 @@ def test_blank_target_falls_back_to_the_strategys_own_target_pct() -> None:
     own = TrendPlanRequest(strategy_params={"target_pct": 2.5})
     assert resolve_target(own) == 2.5  # the strategy's param
     assert resolve_target(TrendPlanRequest(strategy="etf_trend")) == 5  # no target param
+
+
+# --------------------------------------------------------------------------- entry filters
+
+
+@pytest.mark.parametrize("cls", [TrendPlanRequest, StockTrendPlanRequest])
+def test_requests_take_entry_filters(cls: type) -> None:
+    req = cls(entry_filters=["rsi_bull_div", "no_rsi_bear_div"], filter_within=5)
+    assert (req.entry_filters, req.filter_within) == (["rsi_bull_div", "no_rsi_bear_div"], 5)
+    assert cls().entry_filters == []  # default: no filter, the run is unchanged
+    with pytest.raises(ValidationError, match="unknown entry filter"):
+        cls(entry_filters=["no_such_filter"])
+
+
+def test_filter_only_removes_buy_signals_and_leaves_the_class_alone() -> None:
+    from backtestlab.core.interfaces import FrameSet
+    from backtestlab.core.timeframe import Timeframe
+    from backtestlab.sdk.rules import COLUMNS
+    from backtestlab.sdk.testing import synthetic_frames
+    from backtestlab.services import trend_filters
+
+    bars = synthetic_frames(Timeframe.D1, (), cycle_bars=60, cycle_amp=0.08)[Timeframe.D1]
+    col = COLUMNS["entry_long"]
+
+    def entries(filters: list[str]) -> pd.Series:
+        s = build_strategy("any_instrument_trend", {}, filters, 15)
+        return s.prepare_frames(FrameSet(Timeframe.D1, {Timeframe.D1: bars}))[col].astype(bool)
+
+    plain = entries([])
+    for name in trend_filters.FILTERS:
+        filtered = entries([name])
+        assert not (filtered & ~plain).any(), name  # a filter never adds a buy
+    assert entries(["no_rsi_bear_div"]).sum() > 0
+    assert entries([]).equals(plain)  # the class rules were not changed by earlier builds
+    assert {f["name"] for f in trend_filters.describe()} == set(trend_filters.FILTERS)
