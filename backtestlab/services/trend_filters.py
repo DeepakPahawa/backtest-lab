@@ -9,7 +9,8 @@ Rules:
 * Filters read only bars up to the signal bar (the RSI divergence ones use ``rsi_div``, whose
   swing points are known only ``pivot_right`` bars after the low), so no lookahead is added.
 * The same expression works inside a YAML strategy, e.g. ``"RSI_DIV().bull_age <= 10"``.
-* Trend filters (EMA) and ``below_vp_vah`` look only at the signal bar and ignore N.
+* Trend filters (EMA), ``rsi_above`` (the user's level, 0..100) and ``below_vp_vah`` look
+  only at the signal bar and ignore N.
   Volume Profile filters use the previous *completed* period's POC / VAL / VAH, so the current
   period's bars never feed the level. ``volume_surge`` compares each bar's volume with the
   average of the 20 bars before it.
@@ -35,8 +36,13 @@ class EntryFilter:
     """Rule expression; ``{within}`` is the look-back in bars, ``{span}`` is ``within + 1``
     (the number of bars from N bars ago up to now, for ``highest`` / ``lowest``)."""
 
-    def expression(self, within: int) -> str:
-        return self.rule.format(within=int(within), span=int(within) + 1)
+    def expression(self, within: int, rsi_above: float | None = None) -> str:
+        """The rule text. A blank RSI level is 0, which every RSI value is above."""
+        return self.rule.format(
+            within=int(within),
+            span=int(within) + 1,
+            rsi_above=f"{0.0 if rsi_above is None else float(rsi_above):g}",
+        )
 
 
 FILTERS: dict[str, EntryFilter] = {
@@ -75,6 +81,18 @@ FILTERS: dict[str, EntryFilter] = {
             "Above EMA 200",
             "Buy only when the close is above its 200-bar EMA (ignores N).",
             "close > EMA(200, close)",
+        ),
+        EntryFilter(
+            "ema_9_26",
+            "EMA 9 above EMA 26",
+            "Buy only when the 9-bar EMA of the close is above the 26-bar EMA (ignores N).",
+            "EMA(9, close) > EMA(26, close)",
+        ),
+        EntryFilter(
+            "rsi_above",
+            "RSI above",
+            "Buy only when RSI(14) of the close is above the level you type (ignores N).",
+            "RSI(14, close) > {rsi_above}",
         ),
         EntryFilter(
             "ema_uptrend",
@@ -131,13 +149,18 @@ def unknown(names: list[str]) -> list[str]:
     return [n for n in names if n not in FILTERS]
 
 
-def apply(strategy: RuleStrategy, names: list[str], within: int) -> RuleStrategy:
+def apply(
+    strategy: RuleStrategy,
+    names: list[str],
+    within: int,
+    rsi_above: float | None = None,
+) -> RuleStrategy:
     """AND the chosen filters into ``strategy``'s ``entry_long`` (this instance only)."""
     if not names:
         return strategy
     node: Node = strategy.conditions["entry_long"]
     for name in names:
-        node = Binary(0, "and", node, parse(FILTERS[name].expression(within)))
+        node = Binary(0, "and", node, parse(FILTERS[name].expression(within, rsi_above)))
     # An instance attribute shadows the class-level rules for this run only.
     setattr(strategy, "conditions", {**strategy.conditions, "entry_long": node})  # noqa: B010
     return strategy

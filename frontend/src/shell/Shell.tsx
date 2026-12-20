@@ -11,12 +11,14 @@ import StockTrendPlan from '../pages/StockTrendPlan'
 import NotFound from '../pages/NotFound'
 import Overview from '../pages/Overview'
 import Plugins from '../pages/Plugins'
+import StrategyPage from '../pages/StrategyPage'
 import RunDetail from '../pages/RunDetail'
 import Runs from '../pages/Runs'
 import VolumeProfile from '../pages/VolumeProfile'
 import WatchAlerts from '../pages/WatchAlerts'
 import { GroupIcon } from './GroupIcon'
 import { GROUPS, ROUTES, routeFor, type Route } from './routes'
+import { STRATEGY_PAGES } from './strategyPages'
 import { Sidebar } from './Sidebar'
 
 const RAIL_KEY = 'btl-nav-rail'
@@ -33,6 +35,12 @@ const PAGES: Record<string, ReactNode> = {
   'watch-alerts': <WatchAlerts />,
   'volume-profile': <VolumeProfile />,
   'ema-vp-cross': <EmaVpCross />,
+  ...Object.fromEntries(
+    STRATEGY_PAGES.map((s) => [
+      `strategy:${s.id}`,
+      <StrategyPage key={s.id} page={s.id} defaultUniverse={s.universe} />,
+    ]),
+  ),
 }
 
 function readRail(): boolean {

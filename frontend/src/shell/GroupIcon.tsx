@@ -19,6 +19,15 @@ export function GroupIcon({ id, size = 18 }: { id: GroupId; size?: number }) {
         <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />
       </svg>
     )
+  if (id === 'strategies')
+    return (
+      <svg {...p}>
+        <rect x="4" y="4" width="7" height="7" rx="1.5" />
+        <rect x="13" y="4" width="7" height="7" rx="1.5" />
+        <rect x="4" y="13" width="7" height="7" rx="1.5" />
+        <rect x="13" y="13" width="7" height="7" rx="1.5" />
+      </svg>
+    )
   if (id === 'alerts')
     return (
       <svg {...p}>

@@ -108,12 +108,17 @@ export interface JsonSchema {
   [key: string]: unknown
 }
 
+export type StopMode = 'default' | 'none' | 'pct' | 'trail_pct' | 'prev_low' | 'low_n'
+
 /** GET /etf-trend-plan/options and /stock-trend-plan/options (services/trend_options.py). */
 export interface TrendOptionsInfo {
   default_strategy: string
   strategies: { name: string; summary: string }[]
   /** Entry filters any strategy's buy signal can be required to pass (services/trend_filters). */
   entry_filters?: { name: string; title: string; description: string; rule: string }[]
+  /** Exit signals and stop-loss kinds the user can pick (services/trend_exit_choice). */
+  exit_rules?: { name: string; title: string; description: string; rule: string }[]
+  stop_modes?: { name: string; title: string; unit: string }[]
   first_year: number | null
   last_year: number | null
 }
@@ -133,6 +138,13 @@ export interface TrendPlanRequest {
   end_year: number | null
   entry_filters: string[]
   filter_within: number
+  rsi_above: number | null
+  exit_rules: string[]
+  stop_mode: StopMode
+  stop_value: number | null
+  time_exit_bars: number | null
+  use_target: boolean
+  exit_target_pct: number | null
 }
 
 export interface TrendPlanPeriod {
@@ -147,7 +159,19 @@ export interface TrendPlanPeriod {
   return_pct: number
 }
 
+/** The bullish Fair Value Gap a trade retests: its three candles (daily bars, oldest first)
+ * and its price zone. The zone runs from candle 1's high to candle 3's low. */
+export interface FvgGap {
+  first_candle: string
+  middle_candle: string
+  last_candle: string
+  bottom: number
+  top: number
+}
+
 export interface TrendPlanTrade {
+  /** FVG strategies only: the gap this signal is a retest of (null when none / not an FVG run). */
+  gap?: FvgGap | null
   taken: boolean
   symbol: string
   asset_class: string
@@ -172,7 +196,51 @@ export interface TrendPlanTrade {
   reason: string
 }
 
+/** One instrument's trade record under the strategy (`by_symbol` of a run). */
+export interface SignalRow {
+  signal_date: string
+  outcome: 'WIN' | 'LOSS' | 'OPEN' | 'NO_ENTRY'
+  entry_date: string | null
+  entry_price: number | null
+  exit_date: string | null
+  exit_price: number | null
+  pnl_pct: number | null
+  days_held: number | null
+  /** What ended the signal (stop, target, exit rule...), blank while open. */
+  reason: string
+  /** FVG strategies: the gap behind this signal (its candles and price zone). */
+  gap?: FvgGap | null
+}
+
+/** What a set of signals did, judged on the signals alone (services/etf_trend_plan.py). */
+export interface SignalSummary {
+  signals: number
+  wins: number
+  losses: number
+  open: number
+  no_entry: number
+  win_rate_pct: number | null
+  avg_win_pct: number | null
+  avg_loss_pct: number | null
+  best_pct: number | null
+  worst_pct: number | null
+  avg_days_held: number | null
+}
+
+/** One instrument's signals under the strategy (`by_symbol` of a run). */
+export interface SymbolStats extends SignalSummary {
+  symbol: string
+  asset_class: string
+  signal_list: SignalRow[]
+}
+
 export interface TrendPlanResult {
+  /** Absent in runs saved before trade stats existed: run again to get it. */
+  by_symbol?: SymbolStats[]
+  /** All instruments together (the totals row). */
+  signal_summary?: SignalSummary
+  /** The exit rules this run applied, in words. */
+  exits?: string[]
   etfs: number
   slots: number
   excluded: number
@@ -223,6 +291,13 @@ export interface StockTrendPlanRequest {
   end_year: number | null
   entry_filters: string[]
   filter_within: number
+  rsi_above: number | null
+  exit_rules: string[]
+  stop_mode: StopMode
+  stop_value: number | null
+  time_exit_bars: number | null
+  use_target: boolean
+  exit_target_pct: number | null
 }
 
 export interface SectorRow {

@@ -203,3 +203,43 @@ def test_quality_filters_never_look_ahead() -> None:
     assert (full["fvg"] == 1).any()
     for k in (40, 120, 250):
         assert_frame_equal(ind.compute(bars.iloc[:k]), full.iloc[:k])
+
+
+def _gap_rows(
+    c1: tuple[float, float], c2: tuple[float, float], c3: tuple[float, float]
+) -> list[tuple[float, float, float, float]]:
+    """Three candles as (open, close); the bullish gap is [10, 12] (high 1 is 10, low 3 is 12)."""
+    return [
+        (c1[0], 10.0, 8.0, c1[1]),
+        (c2[0], 14.0, 10.0, c2[1]),
+        (c3[0], 16.0, 12.0, c3[1]),
+    ]
+
+
+GREEN, RED = (9.0, 9.5), (9.5, 9.0)
+
+
+@pytest.mark.parametrize(
+    ("colours", "kept"),
+    [
+        ((GREEN, GREEN, GREEN), True),
+        ((RED, GREEN, GREEN), False),  # candle 1 red
+        ((GREEN, RED, GREEN), False),  # candle 2 red
+        ((GREEN, GREEN, RED), False),  # candle 3 red
+    ],
+)
+def test_green_candles_drops_gaps_with_a_red_candle(
+    colours: tuple[tuple[float, float], ...], kept: bool
+) -> None:
+    rows = _gap_rows(*colours)
+    plain = quality(rows)
+    assert plain["fvg"].iloc[2] == 1  # the textbook gap is there whatever the colours
+    green = quality(rows, green_candles=True)
+    assert bool(green["fvg"].iloc[2] == 1) is kept
+    assert bool(green["bull_count"].iloc[2] > 0) is kept
+    assert bool(np.isnan(green["bull_top"].iloc[2])) is (not kept)
+
+
+def test_green_candles_off_is_the_default() -> None:
+    rows = _gap_rows(RED, RED, RED)
+    assert_frame_equal(quality(rows), quality(rows, green_candles=False))

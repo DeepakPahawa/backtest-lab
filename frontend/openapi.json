@@ -2021,6 +2021,61 @@
         "title": "PoolSimRequest",
         "type": "object"
       },
+      "Preset": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "created_at",
+          "request"
+        ],
+        "title": "Preset",
+        "type": "object"
+      },
+      "PresetCreate": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "request"
+        ],
+        "title": "PresetCreate",
+        "type": "object"
+      },
       "PricePoint": {
         "properties": {
           "close": {
@@ -2164,6 +2219,46 @@
           }
         },
         "title": "RunRequest",
+        "type": "object"
+      },
+      "SavedRun": {
+        "description": "What a page saved: the request that was run, its result and when.",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "universe": {
+            "enum": [
+              "etf",
+              "stock"
+            ],
+            "title": "Universe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "universe",
+          "saved_at",
+          "request",
+          "result"
+        ],
+        "title": "SavedRun",
         "type": "object"
       },
       "ScanError": {
@@ -2544,6 +2639,28 @@
             "title": "Entry Filters",
             "type": "array"
           },
+          "exit_rules": {
+            "description": "Exit signals, sold when ANY fires (OR): named rules, ema_cross_down:F:S, strategy (its own exit), or none alone. Empty keeps the page's own exits (services/trend_exit_choice)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Rules",
+            "type": "array"
+          },
+          "exit_target_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Profit target in % above the buy price; replaces the page's own target",
+            "title": "Exit Target Pct"
+          },
           "filter_within": {
             "default": 10,
             "description": "Filter look-back in bars",
@@ -2597,6 +2714,20 @@
             "title": "Rank By",
             "type": "string"
           },
+          "rsi_above": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RSI(14) level of the rsi_above filter",
+            "title": "Rsi Above"
+          },
           "sectors": {
             "anyOf": [
               {
@@ -2638,6 +2769,34 @@
             "description": "First year",
             "title": "Start Year"
           },
+          "stop_mode": {
+            "default": "default",
+            "description": "Stop-loss kind",
+            "enum": [
+              "default",
+              "none",
+              "pct",
+              "trail_pct",
+              "prev_low",
+              "low_n"
+            ],
+            "title": "Stop Mode",
+            "type": "string"
+          },
+          "stop_value": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stop %, or N candles for low_n",
+            "title": "Stop Value"
+          },
           "strategy": {
             "default": "stock_trend_income",
             "description": "Saved daily rule strategy",
@@ -2664,6 +2823,26 @@
             ],
             "description": "Stocks to trade (default: all).",
             "title": "Symbols"
+          },
+          "time_exit_bars": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sell after this many sessions",
+            "title": "Time Exit Bars"
+          },
+          "use_target": {
+            "default": true,
+            "description": "Keep the page's profit target",
+            "title": "Use Target",
+            "type": "boolean"
           }
         },
         "title": "StockTrendPlanRequest",
@@ -3015,6 +3194,28 @@
             "title": "Entry Filters",
             "type": "array"
           },
+          "exit_rules": {
+            "description": "Exit signals, sold when ANY fires (OR): named rules, ema_cross_down:F:S, strategy (its own exit), or none alone. Empty keeps the page's own exits (services/trend_exit_choice)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exit Rules",
+            "type": "array"
+          },
+          "exit_target_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Profit target in % above the buy price; replaces the page's own target",
+            "title": "Exit Target Pct"
+          },
           "filter_within": {
             "default": 10,
             "description": "Filter look-back in bars",
@@ -3043,6 +3244,20 @@
             "title": "Position Pct",
             "type": "number"
           },
+          "rsi_above": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RSI(14) level of the rsi_above filter",
+            "title": "Rsi Above"
+          },
           "start": {
             "anyOf": [
               {
@@ -3068,6 +3283,34 @@
             ],
             "description": "First year",
             "title": "Start Year"
+          },
+          "stop_mode": {
+            "default": "default",
+            "description": "Stop-loss kind",
+            "enum": [
+              "default",
+              "none",
+              "pct",
+              "trail_pct",
+              "prev_low",
+              "low_n"
+            ],
+            "title": "Stop Mode",
+            "type": "string"
+          },
+          "stop_value": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stop %, or N candles for low_n",
+            "title": "Stop Value"
           },
           "strategy": {
             "default": "etf_income",
@@ -3109,6 +3352,26 @@
             ],
             "description": "Sell at +this %. Blank: the strategy's own target_pct param (default 5).",
             "title": "Target Pct"
+          },
+          "time_exit_bars": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sell after this many sessions",
+            "title": "Time Exit Bars"
+          },
+          "use_target": {
+            "default": true,
+            "description": "Keep the page's profit target",
+            "title": "Use Target",
+            "type": "boolean"
           }
         },
         "title": "TrendPlanRequest",
@@ -7955,6 +8218,508 @@
         "summary": "Every NIFTY 500 stock with its sector and industry",
         "tags": [
           "stock-trend-plan"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/etf": {
+      "post": {
+        "operationId": "run_etf_strategy_pages__page__etf_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrendPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run the page's strategy on ETFs and save the result",
+        "tags": [
+          "strategy-pages"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/last-universe": {
+      "get": {
+        "operationId": "last_universe_strategy_pages__page__last_universe_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Last Universe Strategy Pages  Page  Last Universe Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Which universe this page was last run on",
+        "tags": [
+          "strategy-pages"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/stock": {
+      "post": {
+        "operationId": "run_stock_strategy_pages__page__stock_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockTrendPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run the page's strategy on NIFTY 500 stocks and save the result",
+        "tags": [
+          "strategy-pages"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/{universe}": {
+      "get": {
+        "operationId": "last_strategy_pages__page___universe__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "universe",
+            "required": true,
+            "schema": {
+              "enum": [
+                "etf",
+                "stock"
+              ],
+              "title": "Universe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SavedRun"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Last Strategy Pages  Page   Universe  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The last saved run of a strategy page (null if never run)",
+        "tags": [
+          "strategy-pages"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/{universe}/presets": {
+      "get": {
+        "operationId": "list_presets_strategy_pages__page___universe__presets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "universe",
+            "required": true,
+            "schema": {
+              "enum": [
+                "etf",
+                "stock"
+              ],
+              "title": "Universe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Preset"
+                  },
+                  "title": "Response List Presets Strategy Pages  Page   Universe  Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Saved presets (named, versioned settings) of a strategy page",
+        "tags": [
+          "strategy-pages"
+        ]
+      },
+      "post": {
+        "operationId": "save_preset_strategy_pages__page___universe__presets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "universe",
+            "required": true,
+            "schema": {
+              "enum": [
+                "etf",
+                "stock"
+              ],
+              "title": "Universe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save the page's settings as a preset; an existing name gets a new version",
+        "tags": [
+          "strategy-pages"
+        ]
+      }
+    },
+    "/strategy-pages/{page}/{universe}/presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_preset_strategy_pages__page___universe__presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "universe",
+            "required": true,
+            "schema": {
+              "enum": [
+                "etf",
+                "stock"
+              ],
+              "title": "Universe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete one saved preset version",
+        "tags": [
+          "strategy-pages"
         ]
       }
     },

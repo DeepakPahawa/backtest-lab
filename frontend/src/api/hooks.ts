@@ -196,3 +196,105 @@ export const useEmaVpCross = () =>
     mutationFn: async (body: EmaVpCrossRequest) =>
       (await unwrap(api.POST('/ema-vp-cross', { body }))) as unknown as EmaVpCrossResult,
   })
+
+/** What a strategy page saved: the request it ran, its result and when (services/strategy_pages). */
+export interface SavedRun<Req, Res> {
+  page: string
+  universe: 'etf' | 'stock'
+  saved_at: string
+  request: Req
+  result: Res
+}
+
+/** Which universe a strategy page was last run on (null: never run). */
+export const useLastUniverse = (page: string) =>
+  useQuery({
+    queryKey: ['strategy-pages', page, 'last-universe'],
+    queryFn: async () =>
+      (
+        (await unwrap(
+          api.GET('/strategy-pages/{page}/last-universe', { params: { path: { page } } }),
+        )) as unknown as { universe: 'etf' | 'stock' | null }
+      ).universe,
+  })
+
+/**
+ * A strategy page's last saved run plus the mutation that recalculates and saves a new one.
+ * `data` is the freshest of the two: the run just made, else the saved one.
+ */
+export function useSavedRun<Req extends object, Res>(page: string, universe: 'etf' | 'stock') {
+  const qc = useQueryClient()
+  const key = ['strategy-pages', page, universe]
+  const saved = useQuery({
+    queryKey: key,
+    enabled: page !== '',
+    queryFn: async () =>
+      (await unwrap(
+        api.GET('/strategy-pages/{page}/{universe}', { params: { path: { page, universe } } }),
+      )) as unknown as SavedRun<Req, Res> | null,
+  })
+  const run = useMutation({
+    mutationFn: async (body: Req) => {
+      const path = { page }
+      const res =
+        universe === 'etf'
+          ? await api.POST('/strategy-pages/{page}/etf', {
+              params: { path },
+              body: body as unknown as TrendPlanRequest,
+            })
+          : await api.POST('/strategy-pages/{page}/stock', {
+              params: { path },
+              body: body as unknown as StockTrendPlanRequest,
+            })
+      return (await unwrap(Promise.resolve(res as never))) as unknown as SavedRun<Req, Res>
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(key, data)
+      void qc.invalidateQueries({ queryKey: ['strategy-pages', page, 'last-universe'] })
+    },
+  })
+  return { saved, run, current: run.data ?? saved.data ?? null }
+}
+
+/** A named, versioned snapshot of every setting of a strategy page (services/strategy_presets). */
+export interface Preset<Req> {
+  id: string
+  name: string
+  version: number
+  created_at: string
+  request: Req
+}
+
+/** Saved presets of a strategy page: list, save (same name = next version) and delete. */
+export function usePresets<Req extends object>(page: string, universe: 'etf' | 'stock') {
+  const qc = useQueryClient()
+  const key = ['strategy-pages', page, universe, 'presets']
+  const path = { page, universe }
+  const list = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      (await unwrap(
+        api.GET('/strategy-pages/{page}/{universe}/presets', { params: { path } }),
+      )) as unknown as Preset<Req>[],
+  })
+  const save = useMutation({
+    mutationFn: async (v: { name: string; request: Req }) =>
+      (await unwrap(
+        api.POST('/strategy-pages/{page}/{universe}/presets', {
+          params: { path },
+          body: { name: v.name, request: v.request as unknown as Record<string, never> },
+        }),
+      )) as unknown as Preset<Req>,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  const remove = useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        api.DELETE('/strategy-pages/{page}/{universe}/presets/{preset_id}', {
+          params: { path: { ...path, preset_id: id } },
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  return { list, save, remove }
+}

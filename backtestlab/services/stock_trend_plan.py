@@ -42,6 +42,8 @@ from backtestlab.sdk.rules import COLUMNS, VALUES
 from backtestlab.services import etf_trend_plan as etf
 from backtestlab.services.common import ServiceError, clean, day_start, get_ctx
 from backtestlab.services.etf_topn import BENCHMARK, Charges, _schedule
+from backtestlab.services.fvg_gap import GAP_KEYS, attach_gaps, fvg_call, gap_columns
+from backtestlab.services.trend_exit_choice import overlay, panel_key
 from backtestlab.services.trend_exits import ExitPlan
 from backtestlab.services.trend_options import (
     STOCK_DEFAULT_STRATEGY,
@@ -111,10 +113,16 @@ def _nifty_series(ctx: Any) -> pd.Series | None:
 
 @lru_cache(maxsize=2)
 def _panel(
-    symbols: tuple[str, ...], strategy_name: str, params: str, filters: str = ""
+    symbols: tuple[str, ...],
+    strategy_name: str,
+    params: str,
+    filters: str = "",
+    exit_key: str = "",
 ) -> etf.Panel:
     ctx = get_ctx()
-    strategy = build_strategy(strategy_name, json.loads(params), *parse_filters_key(filters))
+    strategy = build_strategy(
+        strategy_name, json.loads(params), *parse_filters_key(filters), exit_rule=exit_key
+    )
     plan = ExitPlan.from_strategy(strategy)
     mom_len = int(getattr(strategy.params, "mom_len", 126))
     sectors = {r["symbol"]: r["sector"] or "Unclassified" for r in _rows(ctx)}
@@ -149,6 +157,8 @@ def _panel(
         for n in plan.atr_lengths:
             atr = registry.indicators.create("atr", {"length": n}).compute(bars)
             cols[f"atr{n}"] = atr.to_numpy(float)  # positional: the frame index is tz-naive
+        for key, arr in gap_columns(strategy, bars, idx).items():
+            cols[key] = arr
         f = pd.DataFrame(cols, index=idx)
         frames[sym] = f[~f.index.duplicated(keep="last")]
     if not frames:
@@ -194,6 +204,9 @@ def _panel(
         stop_level=(
             wide("stop_level", np.nan).astype(float) if "stop_level" in strategy.values else None
         ),
+        gap={k: wide(f"gap_{k}", np.nan).astype(float) for k in GAP_KEYS}
+        if fvg_call(strategy)
+        else None,
     )
 
 
@@ -265,7 +278,10 @@ def run_stock_trend_plan(req: StockTrendPlanRequest) -> dict[str, Any]:
         req.strategy,
         params_key(req.strategy_params),
         filters_key(req),
+        panel_key(req.exit_rules, own_exit_default=True),
     )
+    own = build_strategy(req.strategy, req.strategy_params)
+    panel = overlay(panel, req, target_pct=None, strategy_has_exit="exit_long" in own.conditions)
     chosen = None if req.symbols is None else {x.strip().upper() for x in req.symbols}
     wanted = None if req.sectors is None else set(req.sectors)
     allowed = [
@@ -300,6 +316,11 @@ def run_stock_trend_plan(req: StockTrendPlanRequest) -> dict[str, Any]:
     for i in allowed:
         sec = panel.classes[panel.symbols[i]]
         counts[sec] = counts.get(sec, 0) + 1
+    attach_gaps(res["trades"], panel)
+    gaps = {(t["symbol"], t["signal_date"]): t.get("gap") for t in res["trades"]}
+    for sym_row in res.get("by_symbol", []):  # the same gap on each signal of the Trade stats
+        for sig in sym_row["signal_list"]:
+            sig["gap"] = gaps.get((sym_row["symbol"], sig["signal_date"]))
     sectors_table = by_sector(res["trades"], counts)
     missed_total = sum(1 for t in res["trades"] if t["status"] == "MISSED")
     res["trades"] = trim_missed(res["trades"], req.max_missed)

@@ -112,3 +112,40 @@ def test_trim_missed_keeps_every_taken_trade_and_the_newest_missed() -> None:
     assert [t["id"] for t in trim_missed(trades, 2)] == [2, 3, 4, 5]
     assert [t["id"] for t in trim_missed(trades, 0)] == [2, 5]
     assert len(trim_missed(trades, 99)) == 5
+
+
+def test_gap_columns_name_the_three_candles_of_the_gap() -> None:
+    import numpy as np
+    import pandas as pd
+
+    from backtestlab.services.fvg_gap import gap_columns as _gap_columns
+    from backtestlab.services.trend_options import build_strategy
+
+    n = 60
+    idx = pd.date_range("2024-01-01", periods=n, freq="B", tz="Asia/Kolkata")
+    close = np.full(n, 100.0)
+    bars = pd.DataFrame(
+        {"open": close, "high": close + 1, "low": close - 1, "close": close, "volume": 1e6},
+        index=idx,
+    )
+    # candles 40, 41, 42: candle 40 tops at 101, candle 42's low 105 leaves a gap 101..105
+    bars.iloc[41, bars.columns.get_loc("close")] = 106.0
+    bars.iloc[41, bars.columns.get_loc("high")] = 107.0
+    bars.iloc[42, bars.columns.get_loc("low")] = 105.0
+    bars.iloc[42, bars.columns.get_loc("close")] = 106.0
+    bars.iloc[42, bars.columns.get_loc("high")] = 107.0
+    for col, v in (("open", 106.0), ("close", 106.0), ("high", 107.0), ("low", 105.5)):
+        bars.iloc[43:, bars.columns.get_loc(col)] = v  # price stays above the gap: still live
+    strategy = build_strategy(
+        "stock_fvg_confirm",
+        {"min_size_atr": 0, "displacement_atr": 0, "min_body_pct": 0, "bos_lookback": 0},
+    )
+    naive = pd.DatetimeIndex(idx.tz_localize(None).normalize())
+    cols = _gap_columns(strategy, bars, naive)
+    k = 45  # a later bar, gap still live
+    day = lambda key: str(np.datetime64(int(cols[key][k]), "D"))  # noqa: E731
+    assert day("gap_c1") == str(naive[40].date())
+    assert day("gap_c2") == str(naive[41].date())
+    assert day("gap_c3") == str(naive[42].date())
+    assert (cols["gap_bottom"][k], cols["gap_top"][k]) == (101.0, 105.0)
+    assert np.isnan(cols["gap_c1"][30])  # before the gap formed

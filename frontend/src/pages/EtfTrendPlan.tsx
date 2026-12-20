@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePresetBridge, type PinProps } from '../lib/presetBridge'
+import { gapNote } from '../lib/gapNote'
 import {
   Bar,
   BarChart,
@@ -16,14 +18,32 @@ import {
   useAlertSelection,
   useEtfs,
   useSaveAlertSelection,
+  useSavedRun,
   useTrendOptions,
   useTrendPlan,
 } from '../api/hooks'
-import type { EtfInfo, TrendPlanPeriod, TrendPlanResult, TrendPlanTrade } from '../api/types'
+import type {
+  EtfInfo,
+  TrendPlanPeriod,
+  TrendPlanRequest,
+  FvgGap,
+  TrendPlanResult,
+  TrendPlanTrade,
+} from '../api/types'
 import { CHART, INPUT, PILL_GROUP, pill } from '../components/styles'
+import { ResultTabs } from '../components/TradeStats'
 import { TrendOptions } from '../components/TrendOptions'
-import { INITIAL_CHOICE, type TrendChoice } from '../lib/trendChoice'
-import { Card, Empty, ErrorBox, Stat, StatGrid } from '../components/ui'
+import { SavedNote } from '../components/SavedNote'
+import {
+  ALL_OFF,
+  choiceFrom,
+  effectiveChoice,
+  INITIAL_CHOICE,
+  togglesFrom,
+  type Toggles,
+  type TrendChoice,
+} from '../lib/trendChoice'
+import { Card, Empty, ErrorBox, Section, Stat, StatGrid } from '../components/ui'
 import { inr, istDate, num, pct, tone } from '../lib/format'
 
 /** Inputs only: every result figure comes from the API. Targets are listed highest first. */
@@ -44,6 +64,18 @@ const KEY = [
   { label: 'Closed at a loss', swatch: 'bg-warn-soft border-warn/40' },
   { label: 'Missed: not taken', swatch: 'bg-loss-soft border-loss/40' },
 ]
+
+/** Hover text of a trade row: the Fair Value Gap candles to mark on a chart. */
+export function gapText(g: FvgGap | null | undefined): string | undefined {
+  if (!g) return undefined
+  return [
+    'Bullish Fair Value Gap this buy retests (daily candles):',
+    `Candle 1: ${istDate(g.first_candle)} (its high is the gap bottom, ${num(g.bottom)})`,
+    `Candle 2: ${istDate(g.middle_candle)} (the impulse)`,
+    `Candle 3: ${istDate(g.last_candle)} (its low is the gap top, ${num(g.top)}); the gap exists from this close`,
+    `Zone: ${num(g.bottom)} to ${num(g.top)}`,
+  ].join('\n')
+}
 
 export function IncomeChart({ data, title }: { data: TrendPlanPeriod[]; title: string }) {
   return (
@@ -301,10 +333,16 @@ export function Ledger({
                   <tr
                     key={`${t.signal_date}-${t.symbol}-${i}`}
                     className={`border-t border-line align-top ${ROW[t.status]}`}
+                    title={gapText(t.gap)}
                   >
                     <td className={`${LD} num`}>
                       <div>{istDate(t.signal_date)}</div>
                       <div className="text-ink-3">{istDate(t.entry_date)}</div>
+                      {t.gap && (
+                        <div className="cursor-help text-accent underline decoration-dotted">
+                          FVG {istDate(t.gap.first_candle)} – {istDate(t.gap.last_candle)}
+                        </div>
+                      )}
                     </td>
                     <td className={LD}>
                       <div className="font-medium">{t.symbol}</div>
@@ -339,6 +377,11 @@ export function Ledger({
                     <td className={LD_NUM}>{inr(t.pool_after)}</td>
                     <td className={`${LD} ${missed ? 'text-loss' : 'text-ink-2'}`}>
                       {t.reason || (t.status === 'OPEN' ? 'Target not reached' : 'Target reached')}
+                      {t.gap && (
+                        <div className="mt-1 break-words whitespace-normal text-ink-3">
+                          {gapNote(t.gap)}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 )
@@ -384,6 +427,18 @@ export function Ledger({
 }
 
 function Results({ res, capital }: { res: TrendPlanResult; capital: number }) {
+  return (
+    <ResultTabs
+      overview={<Overview res={res} capital={capital} />}
+      rows={res.by_symbol}
+      summary={res.signal_summary}
+      exits={res.exits}
+      noun="ETF"
+    />
+  )
+}
+
+function Overview({ res, capital }: { res: TrendPlanResult; capital: number }) {
   const s = res.summary
   return (
     <div className="space-y-4">
@@ -611,36 +666,84 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
-export default function EtfTrendPlan() {
+/** `pin`: a strategy page. The strategy is fixed and the last run is saved and restored. */
+export default function EtfTrendPlan({ pin }: { pin?: PinProps<TrendPlanRequest> }) {
   const [capital, setCapital] = useState(1_000_000)
   const [size, setSize] = useState(SIZES[0])
   const [target, setTarget] = useState(TARGETS[0])
   const etfs = useEtfs()
   const [picked, setPicked] = useState<Set<string> | null>(null) // null: all ETFs
-  const [choice, setChoice] = useState<TrendChoice>(INITIAL_CHOICE)
+  const [choice, setChoice] = useState<TrendChoice>({
+    ...INITIAL_CHOICE,
+    strategy: pin?.page ?? '',
+  })
+  const [toggles, setToggles] = useState<Toggles>(ALL_OFF)
   const options = useTrendOptions('etf-trend-plan')
   const [sma, setSma] = useState(50)
   const [nifty, setNifty] = useState(true)
   const [costs, setCosts] = useState(true)
-  const run = useTrendPlan()
+  const plain = useTrendPlan()
+  const kept = useSavedRun<TrendPlanRequest, TrendPlanResult>(pin?.page ?? '', 'etf')
+  const restored = useRef(false)
   const alerts = useAlertSelection()
   const saveAlerts = useSaveAlertSelection()
+
+  const restore = (req: TrendPlanRequest, page: string) => {
+    setCapital(req.capital)
+    setSize(req.position_pct)
+    setTarget(req.target_pct)
+    setPicked(req.symbols ? new Set(req.symbols) : null)
+    setChoice(choiceFrom(req, page))
+    setToggles(togglesFrom(req, req.nifty_filter))
+    setSma(req.nifty_sma)
+    setNifty(req.nifty_filter)
+    setCosts(req.costs)
+  }
+
+  // Restore the controls of the saved run once, when it arrives.
+  useEffect(() => {
+    const req = kept.saved.data?.request
+    if (!pin || !req || restored.current) return
+    restored.current = true
+    restore(req, pin.page)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kept.saved.data, pin?.page])
+
+  const run = pin
+    ? {
+        mutate: kept.run.mutate,
+        isPending: kept.run.isPending,
+        isError: kept.run.isError,
+        error: kept.run.error,
+        data: kept.current?.result,
+        capital: kept.current?.request.capital,
+      }
+    : {
+        mutate: plain.mutate,
+        isPending: plain.isPending,
+        isError: plain.isError,
+        error: plain.error,
+        data: plain.data,
+        capital: plain.variables?.capital,
+      }
 
   const all = etfs.data ?? []
   const selected = all.filter((e) => (picked ? picked.has(e.symbol) : true)).map((e) => e.symbol)
 
-  const submit = () =>
-    run.mutate({
-      capital,
-      position_pct: size,
-      target_pct: target,
-      symbols: selected.length === all.length ? null : selected,
-      nifty_filter: nifty,
-      nifty_sma: sma,
-      ...choice,
-      strategy: choice.strategy || options.data?.default_strategy || '',
-      costs,
-    })
+  const buildRequest = (): TrendPlanRequest => ({
+    capital,
+    position_pct: size,
+    target_pct: target,
+    symbols: selected.length === all.length ? null : selected,
+    nifty_filter: toggles.fund && nifty,
+    nifty_sma: sma,
+    ...effectiveChoice(choice, toggles),
+    strategy: pin?.page || choice.strategy || options.data?.default_strategy || '',
+    costs: toggles.fund ? costs : true, // charges always apply unless the fund rules say otherwise
+  })
+  const submit = () => run.mutate(buildRequest())
+
+  usePresetBridge(pin, buildRequest, restore, restored)
 
   return (
     <div className="space-y-4">
@@ -683,26 +786,50 @@ export default function EtfTrendPlan() {
             </select>
           </Field>
         </div>
-        <TrendOptions info={options.data} value={choice} onChange={setChoice} />
-        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-2">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={nifty} onChange={(e) => setNifty(e.target.checked)} />
-            Nifty above its
-            <input
-              type="number"
-              min={2}
-              max={400}
-              value={sma}
-              onChange={(e) => setSma(Number(e.target.value))}
-              className={`${INPUT} w-20 py-1`}
-              aria-label="Nifty SMA length"
-            />
-            -day SMA
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={costs} onChange={(e) => setCosts(e.target.checked)} />
-            Zerodha charges
-          </label>
+        <TrendOptions
+          info={options.data}
+          value={choice}
+          onChange={setChoice}
+          lockStrategy={Boolean(pin)}
+          toggles={toggles}
+          onToggles={setToggles}
+        />
+        <div className="mt-4">
+          <Section
+            title="Fund rules"
+            enabled={toggles.fund}
+            onEnabledChange={(on) => setToggles({ ...toggles, fund: on })}
+            summary={`${nifty ? `Nifty > ${sma}-day SMA` : 'no market filter'} · ${costs ? 'with' : 'no'} charges`}
+          >
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-2">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={nifty}
+                  onChange={(e) => setNifty(e.target.checked)}
+                />
+                Nifty above its
+                <input
+                  type="number"
+                  min={2}
+                  max={400}
+                  value={sma}
+                  onChange={(e) => setSma(Number(e.target.value))}
+                  className={`${INPUT} w-20 py-1`}
+                  aria-label="Nifty SMA length"
+                />
+                -day SMA
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={costs}
+                  onChange={(e) => setCosts(e.target.checked)}
+                />
+                Zerodha charges
+              </label>
+            </div>
+          </Section>
         </div>
         <EtfPicker etfs={etfs.data} error={etfs.error} picked={picked} onChange={setPicked} />
         <button
@@ -731,12 +858,15 @@ export default function EtfTrendPlan() {
             : 'Daily Telegram alerts: loading…'}{' '}
           Read-only: no order is placed.
         </p>
+        {pin && kept.current && (
+          <SavedNote savedAt={kept.current.saved_at} fresh={kept.run.data !== undefined} />
+        )}
         {(saveAlerts.isError || alerts.isError) && (
           <ErrorBox error={saveAlerts.error ?? alerts.error} />
         )}
       </Card>
       {run.isError && <ErrorBox error={run.error} />}
-      {run.data && <Results res={run.data} capital={run.variables?.capital ?? capital} />}
+      {run.data && <Results res={run.data} capital={run.capital ?? capital} />}
       {!run.data && !run.isPending && !run.isError && (
         <Empty>Pick your settings and press Run.</Empty>
       )}

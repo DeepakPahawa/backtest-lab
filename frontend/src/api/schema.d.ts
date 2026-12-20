@@ -1051,6 +1051,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/strategy-pages/{page}/etf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the page's strategy on ETFs and save the result */
+        post: operations["run_etf_strategy_pages__page__etf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/strategy-pages/{page}/last-universe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which universe this page was last run on */
+        get: operations["last_universe_strategy_pages__page__last_universe_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/strategy-pages/{page}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the page's strategy on NIFTY 500 stocks and save the result */
+        post: operations["run_stock_strategy_pages__page__stock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/strategy-pages/{page}/{universe}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last saved run of a strategy page (null if never run) */
+        get: operations["last_strategy_pages__page___universe__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/strategy-pages/{page}/{universe}/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved presets (named, versioned settings) of a strategy page */
+        get: operations["list_presets_strategy_pages__page___universe__presets_get"];
+        put?: never;
+        /** Save the page's settings as a preset; an existing name gets a new version */
+        post: operations["save_preset_strategy_pages__page___universe__presets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/strategy-pages/{page}/{universe}/presets/{preset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one saved preset version */
+        delete: operations["delete_preset_strategy_pages__page___universe__presets__preset_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/universes": {
         parameters: {
             query?: never;
@@ -1961,6 +2064,30 @@ export interface components {
             targets?: number[];
             universe: components["schemas"]["UniverseSelector"];
         };
+        /** Preset */
+        Preset: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Request */
+            request: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number;
+        };
+        /** PresetCreate */
+        PresetCreate: {
+            /** Name */
+            name: string;
+            /** Request */
+            request: {
+                [key: string]: unknown;
+            };
+        };
         /** PricePoint */
         PricePoint: {
             /** Close */
@@ -2015,6 +2142,29 @@ export interface components {
              * @default true
              */
             dry_run: boolean;
+        };
+        /**
+         * SavedRun
+         * @description What a page saved: the request that was run, its result and when.
+         */
+        SavedRun: {
+            /** Page */
+            page: string;
+            /** Request */
+            request: {
+                [key: string]: unknown;
+            };
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+            /** Saved At */
+            saved_at: string;
+            /**
+             * Universe
+             * @enum {string}
+             */
+            universe: "etf" | "stock";
         };
         /** ScanError */
         ScanError: {
@@ -2156,6 +2306,16 @@ export interface components {
              */
             entry_filters?: string[];
             /**
+             * Exit Rules
+             * @description Exit signals, sold when ANY fires (OR): named rules, ema_cross_down:F:S, strategy (its own exit), or none alone. Empty keeps the page's own exits (services/trend_exit_choice)
+             */
+            exit_rules?: string[];
+            /**
+             * Exit Target Pct
+             * @description Profit target in % above the buy price; replaces the page's own target
+             */
+            exit_target_pct?: number | null;
+            /**
              * Filter Within
              * @description Filter look-back in bars
              * @default 10
@@ -2197,6 +2357,11 @@ export interface components {
              */
             rank_by: "turnover" | "momentum";
             /**
+             * Rsi Above
+             * @description RSI(14) level of the rsi_above filter
+             */
+            rsi_above?: number | null;
+            /**
              * Sectors
              * @description Only these sectors (all).
              */
@@ -2208,6 +2373,18 @@ export interface components {
              * @description First year
              */
             start_year?: number | null;
+            /**
+             * Stop Mode
+             * @description Stop-loss kind
+             * @default default
+             * @enum {string}
+             */
+            stop_mode: "default" | "none" | "pct" | "trail_pct" | "prev_low" | "low_n";
+            /**
+             * Stop Value
+             * @description Stop %, or N candles for low_n
+             */
+            stop_value?: number | null;
             /**
              * Strategy
              * @description Saved daily rule strategy
@@ -2226,6 +2403,17 @@ export interface components {
              * @description Stocks to trade (default: all).
              */
             symbols?: string[] | null;
+            /**
+             * Time Exit Bars
+             * @description Sell after this many sessions
+             */
+            time_exit_bars?: number | null;
+            /**
+             * Use Target
+             * @description Keep the page's profit target
+             * @default true
+             */
+            use_target: boolean;
         };
         /** SymbolChoice */
         SymbolChoice: {
@@ -2331,6 +2519,16 @@ export interface components {
              */
             entry_filters?: string[];
             /**
+             * Exit Rules
+             * @description Exit signals, sold when ANY fires (OR): named rules, ema_cross_down:F:S, strategy (its own exit), or none alone. Empty keeps the page's own exits (services/trend_exit_choice)
+             */
+            exit_rules?: string[];
+            /**
+             * Exit Target Pct
+             * @description Profit target in % above the buy price; replaces the page's own target
+             */
+            exit_target_pct?: number | null;
+            /**
              * Filter Within
              * @description Filter look-back in bars
              * @default 10
@@ -2352,6 +2550,11 @@ export interface components {
              * @default 100
              */
             position_pct: number;
+            /**
+             * Rsi Above
+             * @description RSI(14) level of the rsi_above filter
+             */
+            rsi_above?: number | null;
             /** Start */
             start?: string | null;
             /**
@@ -2359,6 +2562,18 @@ export interface components {
              * @description First year
              */
             start_year?: number | null;
+            /**
+             * Stop Mode
+             * @description Stop-loss kind
+             * @default default
+             * @enum {string}
+             */
+            stop_mode: "default" | "none" | "pct" | "trail_pct" | "prev_low" | "low_n";
+            /**
+             * Stop Value
+             * @description Stop %, or N candles for low_n
+             */
+            stop_value?: number | null;
             /**
              * Strategy
              * @description Saved daily rule strategy
@@ -2382,6 +2597,17 @@ export interface components {
              * @description Sell at +this %. Blank: the strategy's own target_pct param (default 5).
              */
             target_pct?: number | null;
+            /**
+             * Time Exit Bars
+             * @description Sell after this many sessions
+             */
+            time_exit_bars?: number | null;
+            /**
+             * Use Target
+             * @description Keep the page's profit target
+             * @default true
+             */
+            use_target: boolean;
         };
         /**
          * UniverseSelector
@@ -4793,6 +5019,254 @@ export interface operations {
                         [key: string]: unknown;
                     }[];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_etf_strategy_pages__page__etf_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    last_universe_strategy_pages__page__last_universe_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_stock_strategy_pages__page__stock_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockTrendPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    last_strategy_pages__page___universe__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+                universe: "etf" | "stock";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRun"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_presets_strategy_pages__page___universe__presets_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+                universe: "etf" | "stock";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_preset_strategy_pages__page___universe__presets_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+                universe: "etf" | "stock";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_preset_strategy_pages__page___universe__presets__preset_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                page: string;
+                universe: "etf" | "stock";
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

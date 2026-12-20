@@ -45,6 +45,8 @@ from backtestlab.core.timeframe import Timeframe
 from backtestlab.sdk.rules import COLUMNS
 from backtestlab.services.common import ServiceError, clean, day_start, get_ctx
 from backtestlab.services.etf_topn import BENCHMARK, Charges, _etf_classes, _schedule
+from backtestlab.services.fvg_gap import GAP_KEYS, attach_gaps, fvg_call, gap_columns
+from backtestlab.services.trend_exit_choice import overlay, panel_key
 from backtestlab.services.trend_exits import ExitPlan, Tracker, walk
 from backtestlab.services.trend_options import (
     DEFAULT_STRATEGY,
@@ -156,6 +158,10 @@ class Panel:
     limit: np.ndarray | None = None
     limit_bars: int = 1
     stop_level: np.ndarray | None = None
+    # FVG strategies: per signal (days, symbols), the bullish gap the buy is a retest of, as
+    # epoch-day numbers of its three candles ``c1`` / ``c2`` / ``c3`` and its ``top`` / ``bottom``
+    # price. Display only: it never feeds a decision.
+    gap: dict[str, np.ndarray] | None = None
 
 
 def _kind(symbol: str, text: str) -> str:
@@ -183,11 +189,19 @@ def _meta_text(ctx: Any) -> dict[str, str]:
 
 
 @lru_cache(maxsize=2)
-def _panel(
-    symbols: tuple[str, ...], exch: str, strategy_name: str, params: str, filters: str = ""
+def _panel(  # noqa: PLR0917
+    symbols: tuple[str, ...],
+    exch: str,
+    strategy_name: str,
+    params: str,
+    filters: str = "",
+    exit_key: str = "",
 ) -> Panel:
     ctx = get_ctx()
-    strategy = build_strategy(strategy_name, json.loads(params), *parse_filters_key(filters))
+    strategy = build_strategy(
+        strategy_name, json.loads(params), *parse_filters_key(filters), exit_rule=exit_key
+    )
+    exit_col = COLUMNS["exit_long"]
     if strategy.values:
         raise ServiceError(
             f"{strategy_name} uses a limit entry or a level stop: run it on the Stock Trend Plan",
@@ -207,12 +221,20 @@ def _panel(
             {
                 "open": bars["open"].to_numpy(float),
                 "high": bars["high"].to_numpy(float),
+                "low": bars["low"].to_numpy(float),
                 "close": bars["close"].to_numpy(float),
                 "turnover": (bars["close"] * bars["volume"]).to_numpy(float),
                 "entry": prepared[COLUMNS["entry_long"]].fillna(False).to_numpy(bool),
+                "exit": (
+                    prepared[exit_col].fillna(False).to_numpy(bool)
+                    if exit_key and exit_col in prepared
+                    else np.zeros(len(bars), bool)
+                ),
             },
             index=idx,
         )
+        for key, arr in gap_columns(strategy, bars, idx).items():
+            f[key] = arr
         frames[sym] = f[~f.index.duplicated(keep="last")]
     if not frames:
         raise ServiceError("No ETF has stored daily data (backtestlab data fetch)", 422)
@@ -238,6 +260,11 @@ def _panel(
         classes=_etf_classes(ctx),
         kinds={s: _kind(s, text.get(s, "")) for s in names},
         missing=missing,
+        low=wide("low", np.nan).astype(float),
+        exit_signal=wide("exit", False).astype(bool) if exit_key else None,
+        gap={k: wide(f"gap_{k}", np.nan).astype(float) for k in GAP_KEYS}
+        if fvg_call(strategy)
+        else None,
     )
 
 
@@ -520,6 +547,13 @@ def simulate(  # noqa: PLR0912, PLR0915, PLR0917
     for m in missed:
         order, fill_idx = m["order"], m["fill_idx"]
         j = order["j"]
+        if fill_idx is None and panel.plan is not None:
+            # The signal's own result must never depend on a limit that lapsed: judge it as a
+            # buy at the next session's open (the same bar the order was first working).
+            nxt = order["signal_idx"] + 1
+            if nxt < end_idx and not math.isnan(panel.open[nxt, j]):
+                fill_idx = nxt
+                m["reason"] += " - judged as a buy at the next open"
         row: dict[str, Any] = {
             "taken": False,
             "symbol": syms[j],
@@ -646,6 +680,92 @@ def _periods(
     return out
 
 
+def signal_outcome(r: dict[str, Any]) -> str:
+    """How one signal ended: WIN / LOSS (reached its exit), OPEN (still held, or would still be),
+    NO_ENTRY (never got a fill). A taken trade is judged on its P&L after charges; a missed one
+    on what it would have done at the same rules (before charges)."""
+    if r["taken"]:
+        return str(r["status"])
+    if r["entry_date"] is None:
+        return "NO_ENTRY"
+    if r["exit_date"] is None or r["pnl_pct"] is None:
+        return "OPEN"
+    return "WIN" if r["pnl_pct"] > 0 else "LOSS"
+
+
+def signal_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a set of signals did, judged on the signals alone (not on the fund's slots or cash).
+
+    ``wins`` / ``losses`` are signals that reached their exit above / at-or-below the buy price,
+    ``open`` are still held, ``no_entry`` never got a fill. ``win_rate_pct`` is wins over wins +
+    losses; ``avg_win_pct`` / ``avg_loss_pct`` average the P&L % of the winners and the losers.
+    A traded signal's P&L is after charges, one the fund skipped is what it would have done.
+    """
+    outcomes = [signal_outcome(r) for r in rows]
+    pct = {
+        o: [r["pnl_pct"] for r, x in zip(rows, outcomes, strict=True) if x == o] for o in outcomes
+    }
+    wins, losses = pct.get("WIN", []), pct.get("LOSS", [])
+    done = [v for v in wins + losses if v is not None]
+    days = [
+        r["days_held"]
+        for r, o in zip(rows, outcomes, strict=True)
+        if o in ("WIN", "LOSS") and r["days_held"] is not None
+    ]
+    return {
+        "signals": len(rows),
+        "wins": len(wins),
+        "losses": len(losses),
+        "open": outcomes.count("OPEN"),
+        "no_entry": outcomes.count("NO_ENTRY"),
+        "win_rate_pct": round(len(wins) / (len(wins) + len(losses)) * 100, 1)
+        if wins or losses
+        else None,
+        "avg_win_pct": round(float(np.mean(wins)), 2) if wins else None,
+        "avg_loss_pct": round(float(np.mean(losses)), 2) if losses else None,
+        "best_pct": round(max(done), 2) if done else None,
+        "worst_pct": round(min(done), 2) if done else None,
+        "avg_days_held": round(float(np.mean(days)), 1) if days else None,
+    }
+
+
+def by_symbol(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per instrument: its signals, how many made a profit or a loss, and each signal.
+
+    A *signal* is every buy signal the strategy fired, whether or not the fund had a slot for it
+    (a signal still waiting for its next open is not counted). See :func:`signal_stats`. Sorted
+    by win rate, best first; ``signal_list`` is oldest first.
+    """
+    out: list[dict[str, Any]] = []
+    for sym in sorted({r["symbol"] for r in rows}):
+        rs = [r for r in rows if r["symbol"] == sym and r["status"] != "PENDING"]
+        if not rs:
+            continue
+        out.append(
+            {
+                "symbol": sym,
+                "asset_class": rs[0]["asset_class"],
+                **signal_stats(rs),
+                "signal_list": [
+                    {
+                        "signal_date": r["signal_date"],
+                        "outcome": signal_outcome(r),
+                        "entry_date": r["entry_date"],
+                        "entry_price": r["entry_price"],
+                        "exit_date": r["exit_date"],
+                        "exit_price": r["exit_price"],
+                        "pnl_pct": r["pnl_pct"],
+                        "days_held": r["days_held"],
+                        "reason": r["exit_reason"]
+                        or ("Target hit" if r["exit_date"] is not None else ""),
+                    }
+                    for r in rs
+                ],
+            }
+        )
+    return sorted(out, key=lambda r: (-(r["win_rate_pct"] or -1), -r["signals"], r["symbol"]))
+
+
 def _report(
     rows: list[dict[str, Any]],
     curve: list[tuple[pd.Timestamp, float, float, int]],
@@ -700,6 +820,8 @@ def _report(
             {"date": d.date().isoformat(), "value": round(float(v), 2)}
             for d, v in zip(eq.index, eq["equity"], strict=True)
         ],
+        "by_symbol": by_symbol(rows),
+        "signal_summary": signal_stats([r for r in rows if r["status"] != "PENDING"]),
         "trades": rows,
     }
 
@@ -716,6 +838,11 @@ def run_trend_plan(req: TrendPlanRequest) -> dict[str, Any]:
         req.strategy,
         params_key(req.strategy_params),
         filters_key(req),
+        panel_key(req.exit_rules, own_exit_default=False),
+    )
+    own = build_strategy(req.strategy, req.strategy_params)
+    panel = overlay(
+        panel, req, target_pct=req.target_pct, strategy_has_exit="exit_long" in own.conditions
     )
     chosen = None if req.symbols is None else {x.strip().upper() for x in req.symbols}
     allowed = [i for i, s in enumerate(panel.symbols) if chosen is None or s in chosen]
@@ -730,6 +857,11 @@ def run_trend_plan(req: TrendPlanRequest) -> dict[str, Any]:
         raise ServiceError("Fewer than two sessions of data in the chosen dates", 422)
     charges = Charges(_schedule(ctx) if req.costs else None)
     res = simulate(panel, req, allowed, charges, s, e)
+    attach_gaps(res["trades"], panel)
+    gaps = {(t["symbol"], t["signal_date"]): t.get("gap") for t in res["trades"]}
+    for sym_row in res.get("by_symbol", []):  # the same gap on each signal of the Trade stats
+        for sig in sym_row["signal_list"]:
+            sig["gap"] = gaps.get((sym_row["symbol"], sig["signal_date"]))
     return clean(
         {
             "request": json.loads(req.model_dump_json()),
@@ -738,6 +870,8 @@ def run_trend_plan(req: TrendPlanRequest) -> dict[str, Any]:
             "slots": slot_count(req.position_pct),
             "excluded": len(panel.symbols) - len(allowed),
             "missing": panel.missing,
+            "exits": list(panel.plan.labels) if panel.plan else [f"Sell at +{req.target_pct:g}%"],
+            "has_stop": bool(panel.plan and panel.plan.has_stop),
             **res,
         }
     )

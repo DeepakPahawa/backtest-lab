@@ -21,8 +21,9 @@ from pydantic import BaseModel, Field, model_validator
 from backtestlab.core import registry
 from backtestlab.core.timeframe import Timeframe
 from backtestlab.sdk.rules import RuleStrategy
-from backtestlab.services import trend_filters
+from backtestlab.services import trend_exit_choice, trend_filters
 from backtestlab.services.common import ServiceError
+from backtestlab.services.trend_exit_choice import StopMode
 
 DEFAULT_STRATEGY = "etf_income"
 STOCK_DEFAULT_STRATEGY = "stock_trend_income"
@@ -48,6 +49,63 @@ class StrategyChoice(BaseModel):
         default=trend_filters.DEFAULT_WITHIN, ge=0, le=60, description="Filter look-back in bars"
     )
 
+    rsi_above: float | None = Field(
+        default=None, ge=0, le=100, description="RSI(14) level of the rsi_above filter"
+    )
+
+    exit_rules: list[str] = Field(
+        default_factory=list,
+        description="Exit signals, sold when ANY fires (OR): named rules, ema_cross_down:F:S, "
+        "strategy (its own exit), or none alone. Empty keeps the page's own exits "
+        "(services/trend_exit_choice)",
+    )
+    stop_mode: StopMode = Field(default="default", description="Stop-loss kind")
+    stop_value: float | None = Field(
+        default=None, gt=0, le=90, description="Stop %, or N candles for low_n"
+    )
+    time_exit_bars: int | None = Field(
+        default=None, ge=1, le=1000, description="Sell after this many sessions"
+    )
+    use_target: bool = Field(default=True, description="Keep the page's profit target")
+    exit_target_pct: float | None = Field(
+        default=None,
+        gt=0,
+        le=1000,
+        description="Profit target in % above the buy price; replaces the page's own target",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_rsi_range(cls, data: Any) -> Any:
+        """Runs and presets saved with the old ``rsi_range`` filter keep working: its minimum
+        is the new ``rsi_above`` level, and its ``rsi_min`` / ``rsi_max`` fields are dropped."""
+        if not isinstance(data, dict):
+            return data
+        filters = data.get("entry_filters") or []
+        old = bool({"rsi_min", "rsi_max"} & data.keys()) or "rsi_range" in filters
+        if not old:
+            return data
+        data = dict(data)
+        lo = data.pop("rsi_min", None)
+        data.pop("rsi_max", None)
+        names = ["rsi_above" if n == "rsi_range" else n for n in data.get("entry_filters") or []]
+        data["entry_filters"] = names
+        if data.get("rsi_above") is None:
+            data["rsi_above"] = lo
+        return data
+
+    @model_validator(mode="after")
+    def _known_exit(self) -> StrategyChoice:
+        if bad := trend_exit_choice.unknown_rules(self.exit_rules):
+            raise ValueError(f"unknown exit rule(s): {', '.join(bad)}")
+        if self.stop_mode in ("pct", "trail_pct", "low_n") and self.stop_value is None:
+            raise ValueError("stop_value is required for this stop-loss")
+        if self.stop_mode == "low_n" and (
+            int(self.stop_value or 0) != self.stop_value or not 2 <= int(self.stop_value or 0) <= 60
+        ):
+            raise ValueError("low_n needs a whole number of candles from 2 to 60")
+        return self
+
     @model_validator(mode="after")
     def _years_in_order(self) -> StrategyChoice:
         if self.start_year and self.end_year and self.end_year < self.start_year:
@@ -58,6 +116,8 @@ class StrategyChoice(BaseModel):
     def _known_filters(self) -> StrategyChoice:
         if bad := trend_filters.unknown(self.entry_filters):
             raise ValueError(f"unknown entry filter(s): {', '.join(bad)}")
+        if "rsi_above" in self.entry_filters and self.rsi_above is None:
+            raise ValueError("the RSI above filter needs a level")
         return self
 
 
@@ -70,14 +130,17 @@ def filters_key(req: StrategyChoice) -> str:
     """Hashable form of the entry filters (the other half of the panel cache key)."""
     if not req.entry_filters:
         return ""
-    return json.dumps({"filters": sorted(req.entry_filters), "within": req.filter_within})
+    data: dict[str, Any] = {"filters": sorted(req.entry_filters), "within": req.filter_within}
+    if "rsi_above" in req.entry_filters:  # only then does the level matter (and key the cache)
+        data["rsi_above"] = req.rsi_above
+    return json.dumps(data)
 
 
-def parse_filters_key(key: str) -> tuple[list[str], int]:
+def parse_filters_key(key: str) -> tuple[list[str], int, float | None]:
     if not key:
-        return [], trend_filters.DEFAULT_WITHIN
+        return [], trend_filters.DEFAULT_WITHIN, None
     data = json.loads(key)
-    return list(data["filters"]), int(data["within"])
+    return list(data["filters"]), int(data["within"]), data.get("rsi_above")
 
 
 def window(req: StrategyChoice) -> tuple[date | None, date | None]:
@@ -99,11 +162,13 @@ def resolve_target(req: Any) -> float:
     return float(own) if own else DEFAULT_TARGET_PCT
 
 
-def build_strategy(
+def build_strategy(  # noqa: PLR0917
     name: str,
     params: dict[str, Any],
     filters: list[str] | None = None,
     within: int = trend_filters.DEFAULT_WITHIN,
+    rsi_above: float | None = None,
+    exit_rule: str = "",
 ) -> RuleStrategy:
     """Instantiate the chosen strategy; it must be a daily rule strategy with ``entry_long``.
 
@@ -118,7 +183,8 @@ def build_strategy(
         raise ServiceError(f"{name} has no entry_long rule, so it gives no buy signal", 422)
     if strategy.primary_timeframe() not in (None, D1):
         raise ServiceError(f"{name} is not a daily (D1) strategy", 422)
-    return trend_filters.apply(strategy, list(filters or []), within)
+    strategy = trend_filters.apply(strategy, list(filters or []), within, rsi_above)
+    return trend_exit_choice.apply_rule(strategy, exit_rule)
 
 
 def eligible_strategies() -> list[dict[str, Any]]:
@@ -154,5 +220,6 @@ def options(ctx: Any, keys: list[str], default: str = DEFAULT_STRATEGY) -> dict[
         "default_strategy": default,
         "strategies": eligible_strategies(),
         "entry_filters": trend_filters.describe(),
+        **trend_exit_choice.describe(),
         **data_years(ctx, keys),
     }

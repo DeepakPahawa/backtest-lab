@@ -7,8 +7,9 @@
  * get a breadcrumb but no sidebar entry.
  */
 import { matchPath } from 'react-router'
+import { STRATEGY_PAGES } from './strategyPages'
 
-export type GroupId = 'lab' | 'backtests' | 'alerts' | 'library'
+export type GroupId = 'lab' | 'backtests' | 'strategies' | 'alerts' | 'library'
 
 export interface Route {
   id: string
@@ -28,6 +29,7 @@ export interface Route {
 export const GROUPS: { id: GroupId; name: string }[] = [
   { id: 'lab', name: 'Lab' },
   { id: 'backtests', name: 'Backtests' },
+  { id: 'strategies', name: 'Strategies' },
   { id: 'alerts', name: 'Alerts' },
   { id: 'library', name: 'Library' },
 ]
@@ -131,6 +133,18 @@ export const ROUTES: Route[] = [
     blurb: 'Registered strategies, indicators and patterns, with the parameters each one takes.',
   },
 ]
+
+/** One route per strategy page: `/strategy/<strategy name>`, id `strategy:<name>`. */
+export const STRATEGY_ROUTES: Route[] = STRATEGY_PAGES.map((s) => ({
+  id: `strategy:${s.id}`,
+  path: `/strategy/${s.id}`,
+  group: 'strategies',
+  name: s.name,
+  scope: s.universe === 'etf' ? 'ETFs · last run saved' : 'NIFTY 500 · last run saved',
+  title: s.name,
+  blurb: `${s.blurb} Pick the ETFs or stocks, period and parameters; the last run is saved and opens with the page.`,
+}))
+ROUTES.push(...STRATEGY_ROUTES)
 
 export const NOT_FOUND: Route = {
   id: 'not-found',

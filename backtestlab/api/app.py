@@ -28,6 +28,7 @@ from backtestlab.api.routes import (
     patterns,
     pool_sim,
     stock_trend_plan,
+    strategy_pages,
     volume_profile,
 )
 from backtestlab.services.common import ServiceError
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
         stock_trend_plan,
         volume_profile,
         ema_vp_cross,
+        strategy_pages,
         jobs,
         live,
     ):

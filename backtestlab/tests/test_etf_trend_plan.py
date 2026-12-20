@@ -115,3 +115,24 @@ def test_slot_frees_after_close() -> None:
     assert [t["symbol"] for t in taken] == ["A", "B"]
     assert taken[0]["pool_after"] > 1000
     assert taken[1]["pool_before"] == taken[0]["pool_after"]
+
+
+def test_trades_carry_the_fair_value_gap_behind_the_signal() -> None:
+    from backtestlab.services.fvg_gap import GAP_KEYS, attach_gaps
+
+    p = _panel([[10], [10], [10], [10]], [[10], [99], [10.6], [10]], [[1], [0], [0], [0]])
+    day = float(np.datetime64("2023-12-27", "D").astype("int64"))
+    gap = {k: np.full((4, 1), np.nan) for k in GAP_KEYS}
+    for k, v in (("c1", day), ("c2", day + 1), ("c3", day + 2), ("top", 9.5), ("bottom", 9.0)):
+        gap[k][0, 0] = v  # known on the signal day only
+    p.gap = gap
+    res = _run(p, capital=1000, position_pct=100, target_pct=5)
+    attach_gaps(res["trades"], p)
+    (t,) = [t for t in res["trades"] if t["taken"]]
+    assert t["gap"] == {
+        "first_candle": "2023-12-27",
+        "middle_candle": "2023-12-28",
+        "last_candle": "2023-12-29",
+        "top": 9.5,
+        "bottom": 9.0,
+    }

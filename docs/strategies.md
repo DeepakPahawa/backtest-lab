@@ -36,6 +36,7 @@ machine output.
 | `etf_income` | yaml | **ETF Income**: same entry, sell at `target_pct` (default 5%), no stop. One strategy for every +N% variant; `ema_rsi_cross`, `etf_ema_rsi_5pct` and `etf_ema_rsi_nifty_sma` are aliases of it |
 | `stock_trend_income` | yaml | **Stock Trend Income**: close above the prior 55-day high on 1.5x volume inside an SMA 50/200 uptrend with positive 6M momentum; liquidity floor, ATR stop, ATR trailing stop, exit under EMA 50 |
 | `stock_fvg_retest` | yaml | **Stock FVG Retest**: any dip into an unfilled bullish Fair Value Gap above EMA 100, bought at the next open; ATR stop, 2R target |
+| `stock_fvg_green_retest` | yaml | **Stock FVG Green Retest**: `stock_fvg_retest` with the FVG indicator's `green_candles` option on: all three candles of the gap must close above their open, so a gap with any red candle never exists and never signals |
 | `stock_fvg_confirm` | yaml | **Stock FVG Confirm** (Model A): first dip into a *quality* bullish FVG (daily; displacement, body share, break of structure) that closes back above the gap's 50% line; buy next open, stop under the gap, 2R target, 60-day time exit |
 | `stock_fvg_limit` | yaml | **Stock FVG Limit** (Model B): a limit buy at the 50% line of a new quality bullish FVG, working `limit_bars` sessions; same exits as Model A, so the two compare entries only |
 | `rsi_ema_pullback` | yaml | 4H RSI crossing up from oversold while D1 EMA50 > EMA200 |
@@ -239,6 +240,8 @@ where every ticked filter is true; its exits are unchanged. The catalogue is
 | Any bullish RSI divergence | `RSI_DIV().bull_age <= {within} or RSI_DIV().hidden_bull_age <= {within}` |
 | No bearish RSI divergence | `not (RSI_DIV().bear_age <= {within})` |
 | Above EMA 200 | `close > EMA(200, close)` (ignores N) |
+| EMA 9 above EMA 26 | `EMA(9, close) > EMA(26, close)` (ignores N) |
+| RSI above | `RSI(14, close) > level`: you type the level (ignores N) |
 | EMA 50/200 uptrend | `close > EMA(50, close) and EMA(50, close) > EMA(200, close)` (ignores N) |
 | Pullback to Volume Profile value | `lowest(low, {span}) <= VOLUME_PROFILE().poc and close > VOLUME_PROFILE().val` |
 | Volume Profile VAL reclaim | `lowest(low, {span}) < VOLUME_PROFILE().val and close > VOLUME_PROFILE().val` |
@@ -292,3 +295,12 @@ priced at the contract's close of that bar. Positions are closed at expiry.
 With `PLUGINS_DIR` set (or `--dir DIR`) the strategy goes there and the test into
 `DIR/tests/`. `backtestlab.sdk.testing.synthetic_frames(primary, confirm)` builds Kite-shaped
 bars on real NSE sessions for your own tests.
+
+## Strategy pages (one page per strategy)
+
+Sidebar group **Strategies**: one page per saved daily strategy (`frontend/src/shell/strategyPages.ts`
+lists them; `services/strategy_pages.py` runs them). The strategy is fixed by the page; parameters,
+period, entry filters, fund rules and instruments (ETFs or NIFTY 500 stocks, toggled on the page)
+stay yours. Each page saves its **last run per universe** (request, summary, income, equity and every
+trade) in `DATA_DIR/strategy_pages/<strategy>__<etf|stock>.json` and shows it on open with the time
+it was saved; Run recalculates and replaces it. To add a page, add one entry to `strategyPages.ts`.

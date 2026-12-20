@@ -46,3 +46,21 @@ def test_fvg_retest_never_looks_ahead() -> None:
         (s.timestamp, s.side) for s in part.signals if pd.Timestamp(s.timestamp) < last
     ]
     assert np.isfinite(full.bars)
+
+
+def test_green_retest_is_registered_and_only_adds_the_colour_rule() -> None:
+    assert "stock_fvg_green_retest" in registry.strategies.names()
+    base = registry.strategies.create("stock_fvg_retest", {})
+    green = registry.strategies.create("stock_fvg_green_retest", {})
+    assert "green_candles=1" in green.texts["entry_long"]
+    assert green.texts["entry_long"].replace(", green_candles=1", "") == base.texts["entry_long"]
+
+
+def test_green_retest_runs_on_synthetic_bars() -> None:
+    strategy = registry.strategies.create(
+        "stock_fvg_green_retest", {"trend_len": 20, "min_size_atr": 0.0}
+    )
+    plan = TimeframePlan.for_strategy(strategy, Timeframe.D1)
+    frames = synthetic_frames(plan.primary, plan.confirm, cycle_bars=300, cycle_amp=0.1)
+    result = run_strategy(strategy, SYNTH, frames, timeframe=plan.primary)
+    assert result.bars > 0

@@ -101,3 +101,28 @@ def test_filter_only_removes_buy_signals_and_leaves_the_class_alone() -> None:
     assert entries(["no_rsi_bear_div"]).sum() > 0
     assert entries([]).equals(plain)  # the class rules were not changed by earlier builds
     assert {f["name"] for f in trend_filters.describe()} == set(trend_filters.FILTERS)
+
+
+def test_rsi_above_needs_a_level_and_keys_the_cache() -> None:
+    from backtestlab.services.etf_trend_plan import TrendPlanRequest
+    from backtestlab.services.trend_options import filters_key, parse_filters_key
+
+    with pytest.raises(ValueError, match="needs a level"):
+        TrendPlanRequest(entry_filters=["rsi_above"])
+    a = TrendPlanRequest(entry_filters=["rsi_above"], rsi_above=50)
+    b = TrendPlanRequest(entry_filters=["rsi_above"], rsi_above=60)
+    assert filters_key(a) != filters_key(b)
+    assert parse_filters_key(filters_key(a))[2] == 50
+    # the level is irrelevant (and does not split the cache) when the filter is not ticked
+    off = TrendPlanRequest(entry_filters=["volume_surge"], rsi_above=50)
+    assert parse_filters_key(filters_key(off))[2] is None
+
+
+def test_a_run_saved_with_the_old_rsi_range_filter_still_loads() -> None:
+    from backtestlab.services.etf_trend_plan import TrendPlanRequest
+
+    req = TrendPlanRequest.model_validate(
+        {"entry_filters": ["volume_surge", "rsi_range"], "rsi_min": 50, "rsi_max": 80}
+    )
+    assert req.entry_filters == ["volume_surge", "rsi_above"]
+    assert req.rsi_above == 50

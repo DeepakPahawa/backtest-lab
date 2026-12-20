@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -9,8 +9,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { useStocks, useStockTrendPlan, useTrendOptions } from '../api/hooks'
-import type { SectorRow, StockInfo, StockTrendPlanResult } from '../api/types'
+import { usePresetBridge, type PinProps } from '../lib/presetBridge'
+import { useSavedRun, useStocks, useStockTrendPlan, useTrendOptions } from '../api/hooks'
+import type {
+  SectorRow,
+  StockInfo,
+  StockTrendPlanRequest,
+  StockTrendPlanResult,
+} from '../api/types'
 import {
   CHART,
   INPUT,
@@ -23,9 +29,19 @@ import {
   THEAD,
   TR,
 } from '../components/styles'
+import { ResultTabs } from '../components/TradeStats'
 import { TrendOptions } from '../components/TrendOptions'
-import { INITIAL_CHOICE, type TrendChoice } from '../lib/trendChoice'
-import { Card, Empty, ErrorBox, Stat, StatGrid } from '../components/ui'
+import { SavedNote } from '../components/SavedNote'
+import {
+  ALL_OFF,
+  choiceFrom,
+  effectiveChoice,
+  INITIAL_CHOICE,
+  togglesFrom,
+  type Toggles,
+  type TrendChoice,
+} from '../lib/trendChoice'
+import { Card, Empty, ErrorBox, Section, Stat, StatGrid } from '../components/ui'
 import { inr, istDate, num, pct, tone } from '../lib/format'
 import { IncomeChart, Ledger, ValueChart } from './EtfTrendPlan'
 
@@ -145,6 +161,18 @@ function SectorTable({ rows }: { rows: SectorRow[] }) {
 }
 
 function Results({ res, capital }: { res: StockTrendPlanResult; capital: number }) {
+  return (
+    <ResultTabs
+      overview={<Overview res={res} capital={capital} />}
+      rows={res.by_symbol}
+      summary={res.signal_summary}
+      exits={res.exits}
+      noun="Stock"
+    />
+  )
+}
+
+function Overview({ res, capital }: { res: StockTrendPlanResult; capital: number }) {
   const s = res.summary
   return (
     <div className="space-y-4">
@@ -392,10 +420,15 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 /** Newest missed signals the ledger lists; older ones are only counted (keeps the page light). */
 const MAX_MISSED = 1000
 
-export default function StockTrendPlan() {
+/** `pin`: a strategy page. The strategy is fixed and the last run is saved and restored. */
+export default function StockTrendPlan({ pin }: { pin?: PinProps<StockTrendPlanRequest> }) {
   const [capital, setCapital] = useState(1_000_000)
   const [size, setSize] = useState(10)
-  const [choice, setChoice] = useState<TrendChoice>(INITIAL_CHOICE)
+  const [choice, setChoice] = useState<TrendChoice>({
+    ...INITIAL_CHOICE,
+    strategy: pin?.page ?? '',
+  })
+  const [toggles, setToggles] = useState<Toggles>(ALL_OFF)
   const options = useTrendOptions('stock-trend-plan')
   const [sma, setSma] = useState(50)
   const [nifty, setNifty] = useState(true)
@@ -404,23 +437,72 @@ export default function StockTrendPlan() {
   const [rankBy, setRankBy] = useState<'turnover' | 'momentum'>('turnover')
   const [picked, setPicked] = useState<Set<string> | null>(null) // selected symbols; null: every stock
   const stocks = useStocks()
-  const run = useStockTrendPlan()
+  const plain = useStockTrendPlan()
+  const kept = useSavedRun<StockTrendPlanRequest, StockTrendPlanResult>(pin?.page ?? '', 'stock')
+  const restored = useRef(false)
 
-  const submit = () =>
-    run.mutate({
-      capital,
-      position_pct: size,
-      symbols: picked ? [...picked] : null,
-      sectors: null,
-      min_price: minPrice,
-      nifty_filter: nifty,
-      nifty_sma: sma,
-      rank_by: rankBy,
-      max_missed: MAX_MISSED,
-      ...choice,
-      strategy: choice.strategy || options.data?.default_strategy || '',
-      costs,
-    })
+  const restore = (req: StockTrendPlanRequest, page: string) => {
+    setCapital(req.capital)
+    setSize(req.position_pct)
+    setPicked(req.symbols ? new Set(req.symbols) : null)
+    setChoice(choiceFrom(req, page))
+    setToggles(
+      togglesFrom(
+        req,
+        req.nifty_filter || req.min_price > 0 || req.rank_by === 'momentum' || !req.costs,
+      ),
+    )
+    setSma(req.nifty_sma)
+    setNifty(req.nifty_filter)
+    setMinPrice(req.min_price)
+    setRankBy(req.rank_by)
+    setCosts(req.costs)
+  }
+
+  // Restore the controls of the saved run once, when it arrives.
+  useEffect(() => {
+    const req = kept.saved.data?.request
+    if (!pin || !req || restored.current) return
+    restored.current = true
+    restore(req, pin.page)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kept.saved.data, pin?.page])
+
+  const run = pin
+    ? {
+        mutate: kept.run.mutate,
+        isPending: kept.run.isPending,
+        isError: kept.run.isError,
+        error: kept.run.error,
+        data: kept.current?.result,
+        capital: kept.current?.request.capital,
+      }
+    : {
+        mutate: plain.mutate,
+        isPending: plain.isPending,
+        isError: plain.isError,
+        error: plain.error,
+        data: plain.data,
+        capital: plain.variables?.capital,
+      }
+
+  const buildRequest = (): StockTrendPlanRequest => ({
+    capital,
+    position_pct: size,
+    symbols: picked ? [...picked] : null,
+    sectors: null,
+    min_price: toggles.fund ? minPrice : 0,
+    nifty_filter: toggles.fund && nifty,
+    nifty_sma: sma,
+    rank_by: toggles.fund ? rankBy : 'turnover',
+    max_missed: MAX_MISSED,
+    ...effectiveChoice(choice, toggles),
+    strategy: pin?.page || choice.strategy || options.data?.default_strategy || '',
+    costs: toggles.fund ? costs : true, // charges always apply unless the fund rules say otherwise
+  })
+  const submit = () => run.mutate(buildRequest())
+
+  usePresetBridge(pin, buildRequest, restore, restored)
 
   return (
     <div className="space-y-4">
@@ -450,49 +532,78 @@ export default function StockTrendPlan() {
             </select>
           </Field>
         </div>
-        <TrendOptions info={options.data} value={choice} onChange={setChoice} />
-        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-2">
-          <label className="flex items-center gap-2">
-            Free slot goes to
-            <select
-              value={rankBy}
-              onChange={(e) => setRankBy(e.target.value as 'turnover' | 'momentum')}
-              className={`${INPUT} py-1`}
-              aria-label="Rank same-day signals by"
-            >
-              <option value="turnover">the most traded</option>
-              <option value="momentum">the strongest momentum</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={nifty} onChange={(e) => setNifty(e.target.checked)} />
-            Nifty 50 above its
-            <input
-              type="number"
-              min={2}
-              max={400}
-              value={sma}
-              onChange={(e) => setSma(Number(e.target.value))}
-              className={`${INPUT} w-20 py-1`}
-              aria-label="Nifty 50 SMA length"
-            />
-            -day SMA
-          </label>
-          <label className="flex items-center gap-2">
-            Ignore stocks closing below ₹
-            <input
-              type="number"
-              min={0}
-              value={minPrice}
-              onChange={(e) => setMinPrice(Number(e.target.value))}
-              className={`${INPUT} w-20 py-1`}
-              aria-label="Minimum price"
-            />
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={costs} onChange={(e) => setCosts(e.target.checked)} />
-            Zerodha charges
-          </label>
+        <TrendOptions
+          info={options.data}
+          value={choice}
+          onChange={setChoice}
+          lockStrategy={Boolean(pin)}
+          toggles={toggles}
+          onToggles={setToggles}
+        />
+        <div className="mt-4">
+          <Section
+            title="Fund rules"
+            enabled={toggles.fund}
+            onEnabledChange={(on) => setToggles({ ...toggles, fund: on })}
+            summary={`slot to ${rankBy === 'momentum' ? 'strongest momentum' : 'most traded'} · ${nifty ? `Nifty 50 > ${sma}-day SMA` : 'no market filter'} · ${costs ? 'with' : 'no'} charges`}
+          >
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-2">
+              <label className="flex items-center gap-2">
+                Free slot goes to
+                <select
+                  value={rankBy}
+                  onChange={(e) => setRankBy(e.target.value as 'turnover' | 'momentum')}
+                  className={`${INPUT} py-1`}
+                  aria-label="Rank same-day signals by"
+                >
+                  <option value="turnover">the most traded</option>
+                  <option value="momentum">the strongest momentum</option>
+                </select>
+              </label>
+              <p className="basis-full text-xs text-ink-3">
+                {rankBy === 'momentum'
+                  ? "Only matters when several stocks signal on the same day and there are fewer free slots than signals. Momentum = % price change of the close over the strategy's momentum look-back (Momentum look-back parameter; 126 trading days, about 6 months, if it has none), measured at the signal day's close. Strong momentum is simply the highest % gain: stocks are ranked high to low and the top ones get the slots. There is no fixed cut-off; a stock is 'strong' only relative to the others signalling that day."
+                  : 'Only matters when several stocks signal on the same day and there are fewer free slots than signals. They are ranked by traded value (close x volume) on the signal day, highest first.'}
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={nifty}
+                  onChange={(e) => setNifty(e.target.checked)}
+                />
+                Nifty 50 above its
+                <input
+                  type="number"
+                  min={2}
+                  max={400}
+                  value={sma}
+                  onChange={(e) => setSma(Number(e.target.value))}
+                  className={`${INPUT} w-20 py-1`}
+                  aria-label="Nifty 50 SMA length"
+                />
+                -day SMA
+              </label>
+              <label className="flex items-center gap-2">
+                Ignore stocks closing below ₹
+                <input
+                  type="number"
+                  min={0}
+                  value={minPrice}
+                  onChange={(e) => setMinPrice(Number(e.target.value))}
+                  className={`${INPUT} w-20 py-1`}
+                  aria-label="Minimum price"
+                />
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={costs}
+                  onChange={(e) => setCosts(e.target.checked)}
+                />
+                Zerodha charges
+              </label>
+            </div>
+          </Section>
         </div>
         {stocks.error ? (
           <ErrorBox error={stocks.error} />
@@ -509,9 +620,12 @@ export default function StockTrendPlan() {
         >
           {run.isPending ? 'Simulating…' : 'Run'}
         </button>
+        {pin && kept.current && (
+          <SavedNote savedAt={kept.current.saved_at} fresh={kept.run.data !== undefined} />
+        )}
       </Card>
       {run.isError && <ErrorBox error={run.error} />}
-      {run.data && <Results res={run.data} capital={run.variables?.capital ?? capital} />}
+      {run.data && <Results res={run.data} capital={run.capital ?? capital} />}
       {!run.data && !run.isPending && !run.isError && (
         <Empty>Pick your settings and press Run.</Empty>
       )}

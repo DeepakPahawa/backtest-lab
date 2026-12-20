@@ -64,3 +64,29 @@ def test_vp_reclaim_needs_a_dip_below_val_and_a_close_above(bars: pd.DataFrame) 
     want = dipped & (bars["close"] > vp["val"])
     got = truth(bars, "vp_val_reclaim")
     assert got.equals(want.fillna(False).astype(bool))
+
+
+def test_ema_9_26_is_fast_ema_above_slow_ema(bars: pd.DataFrame) -> None:
+    c = bars["close"]
+    want = c.ewm(span=9, adjust=False).mean() > c.ewm(span=26, adjust=False).mean()
+    got = truth(bars, "ema_9_26")
+    pd.testing.assert_series_equal(got.iloc[60:], want.iloc[60:], check_names=False)
+    assert truth(bars, "ema_9_26", 1).equals(got)  # ignores N
+
+
+def test_rsi_above_matches_rsi14_over_the_level(bars: pd.DataFrame) -> None:
+    from backtestlab.indicators.rsi import RSI, RsiParams
+
+    rsi = RSI(RsiParams(length=14)).compute(bars)
+    f = trend_filters.FILTERS["rsi_above"]
+    valid = rsi.notna()
+
+    def got(level: float | None) -> pd.Series:
+        text = f.expression(WITHIN, level)
+        fs = FrameSet(D1, {D1: bars})
+        out = Evaluator(fs, {}, text=text).condition(parse(text.lower()), D1)
+        return pd.Series(out, index=bars.index).astype(bool)
+
+    pd.testing.assert_series_equal(got(55)[valid], (rsi > 55)[valid], check_names=False)
+    pd.testing.assert_series_equal(got(None)[valid], (rsi > 0)[valid], check_names=False)
+    assert f.expression(1, 50) == f.expression(30, 50)  # ignores N

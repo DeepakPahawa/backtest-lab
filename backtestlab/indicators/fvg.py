@@ -25,6 +25,10 @@ Quality filters (optional, all off by default, so the default output is the text
   high of the ``L`` bars ending at candle ``t-2`` (bear: below their lowest low), i.e. the
   impulse broke the recent range.
 
+* **All green** (``green_candles``): all three candles ``t-2``, ``t-1`` and ``t`` of a bullish gap
+  closed above their open (a bearish gap: all three closed below it). A gap with any candle of the
+  other colour is not a gap at all: it never signals and is never tracked.
+
 Life cycle of a gap (decided from bar ``t+1`` on, using each bar's own high/low)
 --------------------------------------------------------------------------------
 
@@ -49,6 +53,8 @@ Output columns (float, aligned to ``bars``; NaN for the first ``warmup_bars`` ro
 ``fvg_top``, ``fvg_bottom``     bounds of the gap formed on this bar, else NaN
 ``bull_top``, ``bull_bottom``   bounds of the most recent still-active bullish gap (support)
 ``bull_mid``                    its 50% level (consequent encroachment)
+``bull_born``, ``bear_born``    position (0-based row) of the bar that completed that gap, so its
+                                candles are rows ``born-2``, ``born-1``, ``born``; else NaN
 ``bull_fresh``                  1 while that gap has not been retested before this bar, else 0
 ``bear_top``, ``bear_bottom``   bounds of the most recent still-active bearish gap (resistance)
 ``bear_mid``, ``bear_fresh``    the same for the bearish gap
@@ -93,6 +99,10 @@ class FvgParams(Params):
     bos_lookback: int = Field(
         default=0, ge=0, le=500, description="Candle 3 must close beyond the N-bar range (0 = off)"
     )
+    green_candles: bool = Field(
+        default=False,
+        description="All three candles must be the gap's colour (bull: green, bear: red)",
+    )
 
 
 @register_indicator("fvg")
@@ -100,7 +110,7 @@ class FairValueGap(Indicator[FvgParams]):
     """3-candle Fair Value Gap with quality filters, mitigation and first-retest tracking."""
 
     params_model = FvgParams
-    version = "1.1.0"
+    version = "1.3.0"
 
     def compute(self, bars: pd.DataFrame) -> pd.DataFrame:
         p = self.params
@@ -111,7 +121,7 @@ class FairValueGap(Indicator[FvgParams]):
         bull, bear, bull_top, bull_bottom, bear_top, bear_bottom = self._candidates(bars)
 
         depth = _DEPTH[p.mitigation]
-        cols = ("top", "bottom", "mid", "fresh")
+        cols = ("top", "bottom", "mid", "fresh", "born")
         out = {f"{side}_{c}": nan.copy() for side in ("bull", "bear") for c in cols}
         bull_n, bear_n = np.zeros(n + 1), np.zeros(n + 1)  # difference arrays for the counts
         # Bullish: mitigated when a low reaches `level`; bearish: when a high does.
@@ -145,6 +155,8 @@ class FairValueGap(Indicator[FvgParams]):
                 "bull_fresh": out["bull_fresh"],
                 "bear_mid": out["bear_mid"],
                 "bear_fresh": out["bear_fresh"],
+                "bull_born": out["bull_born"],
+                "bear_born": out["bear_born"],
             },
             index=bars.index,
         )
@@ -190,6 +202,10 @@ class FairValueGap(Indicator[FvgParams]):
                     ok &= size >= p.min_body_pct * rng
                 bull &= ok & (body > 0)
                 bear &= ok & (body < 0)
+            if n > 2 and p.green_candles:
+                bull_ok, bear_ok = self._colour_ok(op, close)
+                bull &= bull_ok
+                bear &= bear_ok
             if n > 2 and p.bos_lookback > 0:
                 look = p.bos_lookback
                 hh = bars["high"].rolling(look, min_periods=look).max().to_numpy(dtype=float)
@@ -199,6 +215,17 @@ class FairValueGap(Indicator[FvgParams]):
                 bull &= close > prior_hh
                 bear &= close < prior_ll
         return bull, bear, bull_top, bull_bottom, bear_top, bear_bottom
+
+    @staticmethod
+    def _colour_ok(op: np.ndarray, close: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Per formation bar ``t``: candles ``t-2``, ``t-1``, ``t`` all green (bull) / all red
+        (bear). A doji (close == open) is neither colour."""
+        up, down = close > op, close < op
+        n = len(op)
+        bull_ok, bear_ok = np.zeros(n, bool), np.zeros(n, bool)
+        bull_ok[2:] = up[2:] & up[1:-1] & up[:-2]
+        bear_ok[2:] = down[2:] & down[1:-1] & down[:-2]
+        return bull_ok, bear_ok
 
     @staticmethod
     def _fill(  # noqa: PLR0917
@@ -214,6 +241,7 @@ class FairValueGap(Indicator[FvgParams]):
         out[f"{side}_top"][t:end] = top
         out[f"{side}_bottom"][t:end] = bottom
         out[f"{side}_mid"][t:end] = (top + bottom) / 2
+        out[f"{side}_born"][t:end] = t
         fresh = np.zeros(end - t)
         fresh[: max(0, min(first, end) + 1 - t)] = 1.0
         out[f"{side}_fresh"][t:end] = fresh
